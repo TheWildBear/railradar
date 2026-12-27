@@ -1,0 +1,58 @@
+blueprint:
+  name: RailRadar – Zug naht
+  description: >-
+    Benachrichtigt, sobald der Binärsensor „Zug naht“ eines RailRadar-Punkts
+    auf „on“ wechselt. Die Nachricht enthält Linie, Start, Ziel und
+    geschätzte Vorbeifahrtzeit des nächsten Zuges.
+  domain: automation
+  source_url: https://github.com/koke/railradar/blob/main/blueprints/automation/railradar/train_approaching.yaml
+  input:
+    approach_entity:
+      name: Binärsensor „Zug naht“
+      description: Der RailRadar-Binärsensor des gewünschten Punkts.
+      selector:
+        entity:
+          filter:
+            - integration: railradar
+              domain: binary_sensor
+    notify_action:
+      name: Benachrichtigung
+      description: Aktion zum Senden der Benachrichtigung, z. B. eine Mobile-App.
+      selector:
+        action: {}
+    notify_title:
+      name: Titel
+      description: Titel der Benachrichtigung.
+      default: "Zug naht"
+      selector:
+        text: {}
+    notify_message:
+      name: Nachricht
+      description: >-
+        Nachricht der Benachrichtigung. Zugattribute wie line, origin,
+        destination, delay_seconds und estimated können über state_attr(trigger.entity_id, ...) gelesen werden.
+      default: >-
+        {{ state_attr(trigger.entity_id, 'line') }} von
+        {{ state_attr(trigger.entity_id, 'origin') }} nach
+        {{ state_attr(trigger.entity_id, 'destination') }} –
+        voraussichtlich um
+        {{ as_timestamp(state_attr(trigger.entity_id, 'estimated')) | timestamp_custom('%H:%M') }}
+        {% if (state_attr(trigger.entity_id, 'delay_seconds') or 0) > 0 %}(+{{ (state_attr(trigger.entity_id, 'delay_seconds') / 60) | round(0, 'ceil') | int }} min){% endif %}.
+      selector:
+        text:
+          multiline: true
+
+mode: single
+max_exceeded: silent
+
+trigger:
+  - platform: state
+    entity_id: !input approach_entity
+    from: "off"
+    to: "on"
+
+action:
+  - action: !input notify_action
+    data:
+      title: !input notify_title
+      message: !input notify_message

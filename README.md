@@ -1,0 +1,273 @@
+# RailRadar
+
+RailRadar ist eine Home-Assistant-Custom-Integration, die zeigt, welche Züge in den nächsten Minuten an einem frei wählbaren Punkt in Deutschland vorbeikommen – zum Beispiel an einer Brücke. Zusätzlich werden die Züge, die auf dem Weg zu diesem Punkt sind, so live wie mit offenen Daten möglich auf der Home-Assistant-Karte dargestellt.
+
+- **Punkt statt Bahnhof:** Jede Fahrplanstrecke zählt, die den gewählten Kreis (Standard 150 m) quert – auch wenn der Zug dort nicht hält.
+- **Die nächsten 5 Züge** (einstellbar 1–20) mit Linie, Kategorie, Betreiber, Richtung, Start/Ziel, Planzeit, geschätzter Zeit, Verspätung und Datenquelle.
+- **Karte:** Züge, die den Punkt in den nächsten Minuten passieren, als `geo_location`-Marker auf der eingebauten Karte.
+- **Automationen:** Binärsensor „Zug naht“, Event „Zugdurchfahrt“ und ein Blueprint für Benachrichtigungen.
+- **Ohne Zugangsdaten:** nutzt die offenen DELFI-/gtfs.de-Fahrplandaten und den freien GTFS-Realtime-Stream.
+- **Kein Backend, keine Cloud des Autors:** Home Assistant spricht direkt mit gtfs.de.
+
+## Aktueller Umfang
+
+| Thema | Status |
+|---|---|
+| ICE/IC/EC, RE/RB/IRE, S-Bahn, Privatbahnen auf der schweren Schiene | ✅ deutschlandweit im Fahrplan |
+| Nächste Züge an Koordinate + Radius | ✅ |
+| Live-Karte im Radius um den Punkt | ✅ (interpolierte Position, kein GPS) |
+| Verspätungen, Ausfälle, Zusatzhalte | ✅ soweit im GTFS-RT-Feed enthalten |
+| Güterzüge | ❌ Backlog – keine öffentliche Datenquelle; spätere lokale Erkennung am Punkt denkbar |
+| Tram | ❌ optionaler Backlog (eigener, sehr großer ÖPNV-Datensatz nötig) |
+| U-Bahn | ❌ nicht vorgesehen |
+| DB OpenBoards als sparsamere Echtzeitquelle | ⏳ vorbereitet, noch nicht implementiert (API-Zugang und Rückmeldung nötig) |
+
+## Datenquellen und Lizenz
+
+| Zweck | Quelle | Lizenz |
+|---|---|---|
+| Fahrplan + Streckengeometrie | [gtfs.de](https://gtfs.de/de/feeds/) – Schienenfernverkehr und Schienenregionalverkehr mit `shapes.txt`, bereitgestellt von DELFI e. V. | CC BY 4.0 |
+| Streckengeometrie (`shapes.txt`) | OpenStreetMap-Mitwirkende, aufbereitet von gtfs.de | ODbL 1.0 |
+| Echtzeit | [gtfs.de GTFS-RT](https://gtfs.de/de/realtime/) (`realtime-free.pb`) | CC BY-SA 4.0 |
+
+Die Integrationsdokumentation und die Diagnose enthalten die Namensnennung. Bei einer Veröffentlichung eigener Auswertungen bitte DELFI, gtfs.de und OpenStreetMap nennen.
+
+## Installation
+
+### Variante A: HACS/Marketplace (Custom Repository)
+
+1. HACS/Marketplace → Integrationen → Drei-Punkte-Menü → **Benutzerdefiniertes Repository hinzufügen**.
+2. Repository-URL dieses Projekts eintragen, Typ **Integration**.
+3. „RailRadar“ installieren und Home Assistant neu starten.
+
+Voraussetzung: Das Projekt muss in einem Git-Repository liegen, das HACS erreichen kann. Für die lokale Installation siehe Variante B.
+
+### Variante B: Manuell
+
+1. Ordner `custom_components/railradar` in den Home-Assistant-Konfigurationsordner (`/config/custom_components/railradar`) kopieren.
+2. Home Assistant neu starten. Die Abhängigkeit `gtfs-realtime-bindings==3.0.0` wird beim ersten Laden automatisch installiert.
+3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → RailRadar**.
+
+## Einrichtung
+
+1. **Punkt und Radius:** In der Karte die Brücke bzw. den Punkt wählen und den Radius einstellen (20–2000 m, Standard 150 m). Der Radius bestimmt, welche Strecken als „an diesem Punkt vorbei“ gelten.
+2. **Name:** z. B. „Brücke Hauptstraße“.
+3. Nach dem Anlegen lädt RailRadar einmalig etwa 220 MB Fahrplandaten und baut einen lokalen Index nur für den Korridor um den Punkt. Das dauert je nach Hardware einige Minuten; danach ist der Punkt sofort nutzbar. Der Index wird standardmäßig nur alle 7 Tage erneuert.
+4. **Optionen** (jederzeit änderbar):
+   - Vorschauzeitraum (10–360 min, Standard 120)
+   - Züge in der Liste (1–20, Standard 5)
+   - Vorlaufzeit „Zug naht“ (1–60 min, Standard 5)
+   - Kartenradius (0–50 km, Standard 20; 0 = Karte aus)
+   - maximale Züge auf der Karte (1–100, Standard 30)
+   - Echtzeit-Aktualisierungsintervall (30–300 s, Standard 60)
+   - Fahrplan-Aktualisierung (1–14 Tage, Standard 7)
+   - Zugkategorien: Fernverkehr, Regionalverkehr, S-Bahn, Sonstige
+
+Über **Konfigurieren → Neu konfigurieren** lassen sich Name, Koordinate und Radius ändern. Bei geändertem Punkt oder Radius wird der Index neu aufgebaut.
+
+## Entitäten
+
+Die Entitäten werden unter einem Gerät pro Punkt angelegt, z. B. `Test Bridge`.
+
+| Entität | Typ | Bedeutung |
+|---|---|---|
+| `sensor.<punkt>_next_train` | Sensor (Zeitstempel) | Geschätzte Vorbeifahrt des nächsten Zuges; Details als Attribute |
+| `sensor.<punkt>_upcoming_trains` | Sensor (Anzahl) | Anzahl Züge im Vorschauzeitraum; Attribut `trains` enthält die nächsten N Züge |
+| `sensor.<punkt>_data_status` | Diagnose-Sensor | `realtime` oder `schedule_only`, plus Fehler, Datenalter, Indexinfo |
+| `binary_sensor.<punkt>_train_approaching` | Binärsensor | `on`, sobald der nächste Zug innerhalb der Vorlaufzeit ist |
+| `event.<punkt>_train_passage` | Event | Feuert `passing`, wenn die geschätzte Vorbeifahrt erreicht ist |
+| `geo_location.*` | GeoLocation | Dynamische Zugmarker auf der Karte; verschwinden, wenn der Zug den Kartenradius verlässt |
+
+### Attribute eines Zuges
+
+```yaml
+trip_id: "rv:T_RE"          # stabile Kennung der Fahrt (Feed:GTFS-trip_id)
+line: "RE1"
+category: "RE"               # ICE, IC, EC, RE, RB, IRE, S, ...
+category_group: "regional"   # long_distance, regional, sbahn, other
+operator: "DB Regio AG Bayern"
+origin: "München Hbf"
+destination: "Mühldorf"
+direction: "E"               # Himmelsrichtung an der Brücke (N, NE, E, ...)
+bearing: 92.4
+planned: "2026-12-27T07:14:30+00:00"
+estimated: "2026-12-27T07:16:10+00:00"
+delay_seconds: 100
+cancelled: false
+realtime: true
+data_source: "gtfs-rt"       # oder "schedule"
+```
+
+Die GeoLocation-Marker enthalten zusätzlich `latitude`, `longitude`, `gps: false`, `next_stop`, `train_status` (`boarding`, `at_stop`, `en_route`, `approaching`) und `distance_to_point_km`.
+
+## Karte und Dashboard
+
+Einfaches Kartenbeispiel:
+
+```yaml
+type: map
+title: Züge an der Brücke
+geo_location_sources:
+  - railradar
+default_zoom: 12
+hours_to_show: 0
+theme_mode: auto
+```
+
+`geo_location_sources: [railradar]` blendet automatisch alle aktuellen Zugmarker dieser Integration ein – auch neu hinzugekommene –, ohne andere Geräte-Tracker auf der Karte zu zeigen. Alternativ in der Karten-UI unter **Geolocation sources → Source → RailRadar** auswählen. Die Zugmarker werden automatisch hinzugefügt und entfernt. Ein Markdown-Beispiel für die nächsten Züge:
+
+```yaml
+type: markdown
+title: Nächste Züge
+content: |
+  {% set s = 'sensor.test_bridge_upcoming_trains' %}
+  **{{ states(s) }} Züge in den nächsten {{ state_attr(s, 'horizon_minutes') }} Minuten**
+  {% for t in state_attr(s, 'trains') or [] %}
+  - **{{ t.line }}** · {{ t.origin }} → {{ t.destination }}
+    · {{ as_timestamp(t.estimated) | timestamp_custom('%H:%M') }}
+    {% if t.delay_seconds > 0 %}· +{{ (t.delay_seconds / 60) | round(0, 'ceil') | int }} min{% endif %}
+    {% if not t.realtime %}· Fahrplan{% endif %}
+  {% endfor %}
+```
+
+## Aktionen
+
+### `railradar.get_passages`
+
+Liefert die nächsten Züge als Antwort, z. B. für Skripte oder Sprachassistenten.
+
+```yaml
+action: railradar.get_passages
+data:
+  config_entry_id: 01MAW8A5BQRZ83M1ZMTFDRZ46W
+  limit: 5
+response_variable: passages
+```
+
+Antwort:
+
+```json
+{
+  "config_entry_id": "…",
+  "name": "Brücke Hauptstraße",
+  "updated_at": "2026-12-27T07:10:00+00:00",
+  "total_upcoming": 7,
+  "realtime": true,
+  "trains": [ { "line": "RE1", "estimated": "…", "delay_seconds": 100 } ]
+}
+```
+
+### `railradar.refresh`
+
+Erzwingt sofort eine Aktualisierung. Ohne `config_entry_id` werden alle geladenen RailRadar-Punkte aktualisiert.
+
+```yaml
+action: railradar.refresh
+data:
+  config_entry_id: 01MAW8A5BQRZ83M1ZMTFDRZ46W
+```
+
+## Automationen
+
+Blueprint: [`blueprints/automation/railradar/train_approaching.yaml`](blueprints/automation/railradar/train_approaching.yaml) – benachrichtigt, sobald `binary_sensor.<punkt>_train_approaching` auf `on` geht.
+
+Eigene Automation mit dem Event:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.test_bridge_train_passage
+    not_to: ["unknown", "unavailable"]
+actions:
+  - action: notify.persistent_notification
+    data:
+      title: "Zug durchgefahren"
+      message: "{{ state_attr('event.test_bridge_train_passage', 'line') }} nach {{ state_attr('event.test_bridge_train_passage', 'destination') }}"
+mode: single
+```
+
+## Wie „live“ ist live?
+
+Öffentliche Bahndaten enthalten für alle Züge flächendeckend **keine GPS-Positionen**. RailRadar berechnet deshalb:
+
+1. die planmäßige Vorbeifahrtzeit aus Streckengeometrie (`shapes.txt`) und den umliegenden Halten,
+2. die Verspätung an der Brücke aus den Echtzeit-Updates der umliegenden Halte,
+3. die Kartenposition aus aktueller Uhrzeit, Verspätungen und Streckengeometrie zwischen den Halten.
+
+Die Position ist daher eine Interpolation entlang der richtigen Strecke – an Bahnhöfen und zwischen Halten plausibel, aber kein exaktes Radarbild. Züge ohne Echtzeitdaten werden mit `realtime: false` und `data_source: schedule` gekennzeichnet. Als „live“ im engeren Sinn gilt der GTFS-RT-Feed, der laut gtfs.de alle 10 Sekunden aktualisiert wird.
+
+## Datenvolumen und Aktualisierung
+
+- **Fahrplan:** ca. 220 MB Download (113 MB + 109 MB) und etwa 100–150 s Indexaufbau auf einem kräftigen Rechner; standardmäßig alle 7 Tage. Die ZIP-Dateien werden mit ETag/`If-None-Match` geprüft.
+- **Echtzeit:** Der freie Deutschland-Feed ist ca. 10,5 MB groß (gzip ca. 3,8 MB) und wird standardmäßig alle 60 s geladen – das sind rund 225 MB/Stunde bzw. einige Gigabyte pro Tag, solange Home Assistant läuft. Wer das reduzieren möchte:
+  - Intervall auf 120–300 s erhöhen,
+  - oder später den optionalen DB-OpenBoards-Modus nutzen (deutlich kleiner, siehe Backlog).
+- Nach einem Neustart wird der vorhandene Index sofort verwendet; Echtzeitdaten werden beim ersten Refresh geladen.
+
+## Bekannte Grenzen
+
+- **Güterzüge:** Es gibt keine öffentliche deutschlandweite Fahrplan- oder Echtzeitquelle. RailRadar zeigt ausschließlich Fahrplan-Züge (Personenverkehr, ggf. im Fahrplan enthaltene Sonderzüge). Güterzüge sind als Backlog vermerkt; eine spätere lokale Erkennung am Punkt könnte „ein Zug ist vorbeigefahren“ melden, aber weder Vorwarnung noch Typzuordnung garantieren.
+- **Tram/U-Bahn:** nicht enthalten. Tram wäre nur mit einem zusätzlichen ÖPNV-Datensatz (deutschlandweit 1,3 GB) sinnvoll und ist optional für später vorgemerkt; U-Bahn ist nicht vorgesehen.
+- **Echtzeitabdeckung:** Der freie gtfs.de-Stream enthält Echtzeitdaten nur für die dort gelisteten Verbünde/Unternehmen. Andere Züge erscheinen pünktlich nach Fahrplan mit `realtime: false`.
+- **Fahrplanaktualität:** Kurzfristige Fahrplanänderungen werden erst mit der nächsten Fahrplan-Aktualisierung (Standard 7 Tage) übernommen. Der Vorschauzeitraum des Feeds beträgt 30 Tage.
+- **Kartenmarker:** Nur Züge, die den Punkt in den nächsten Minuten passieren und sich im Kartenradius befinden. Es werden nicht alle Züge Deutschlands gleichzeitig angezeigt.
+- **Interpolation:** Bei Umleitungen, Ersatzverkehren oder fehlerhaften Shapes kann die Position oder Vorbeifahrtzeit abweichen. Ausfälle werden nur erkannt, wenn der GTFS-RT-Feed sie meldet.
+- **DB OpenBoards:** Der kostenlose Tarif (10 Anfragen/s) ist bestätigt, aber die Anbindung ist noch nicht implementiert. Dafür werden Zugangsdaten und die Prüfung der tatsächlichen Antwortstruktur benötigt. Bis dahin läuft der freie DELFI/GTFS-RT-Feed.
+
+## Deinstallation
+
+1. **Einstellungen → Geräte & Dienste → RailRadar** öffnen und den bzw. die Punkte löschen. Dabei werden Gerät, Entitäten, Reparaturhinweise und der zwischengespeicherte Index (`config/railradar/index_<entry_id>.sqlite`) entfernt.
+2. Integration über das Drei-Punkte-Menü entfernen (bei manueller Installation) bzw. in HACS/Marketplace deinstallieren.
+3. Optional den Ordner `config/railradar` löschen – er enthält zusätzlich die Fahrplan-ZIPs (ca. 220 MB) für eine schnellere Neueinrichtung.
+
+## Fehlerbehebung
+
+| Problem | Ursache / Lösung |
+|---|---|
+| `No trains found at …` (Reparaturhinweis) | Koordinate/Radius prüfen. Liegt der Punkt nicht auf einer Strecke, erscheint der Hinweis. Beim ersten Start ggf. warten, bis der Index fertig ist. |
+| Sensor `unknown`, Status `schedule_only` | Echtzeitquelle nicht erreichbar oder veraltet; Datenstatus-Attribute `realtime_error` prüfen. Die Fahrplananzeige bleibt verfügbar. |
+| Keine Kartenmarker | Kartenradius > 0? Züge müssen bereits fahren (nicht vor Abfahrt) und innerhalb des Radius sein. |
+| Ersteinrichtung dauert lange | Normal: zwei Fahrplandateien werden geladen und indexiert. Logs unter **Einstellungen → System → Protokolle** nach „RailRadar“ durchsuchen. |
+| Index veraltet | Option „Fahrplan aktualisieren“ verringern oder Eintrag neu laden. |
+
+Diagnosedaten: **Einstellungen → Geräte & Dienste → RailRadar → Diagnose herunterladen**. Enthalten Einstellungen, Indexinfo und die nächsten Züge, aber keine Zugangsdaten (es werden keine gespeichert).
+
+## Qualitätsmaßstab
+
+Die Integration orientiert sich vollständig am [Home-Assistant-Quality-Scale](https://www.home-assistant.io/docs/quality_scale/) (Bronze, Silver, Gold, Platinum). Eine Custom-Integration trägt in Home Assistant immer das Label **Custom**; die offizielle Stufe gibt es nur für Integrationen im Core. Die Umsetzung und die Abweichungen sind in [`docs/quality_scale.md`](docs/quality_scale.md) dokumentiert.
+
+## Entwicklung und Tests
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install pytest-homeassistant-custom-component==0.13.316 pytest-cov \
+  gtfs-realtime-bindings==3.0.0 mypy ruff
+.venv/bin/pytest -q --cov=custom_components.railradar --cov-report=term-missing
+.venv/bin/mypy
+.venv/bin/ruff check custom_components tests scripts
+```
+
+Aktueller Stand: 66 Tests, 98 % Abdeckung, mypy strict und ruff ohne Befunde. Die Tests verwenden synthetische GTFS- und GTFS-RT-Dateien (kein Netzwerk nötig). Manueller Test mit echten Daten:
+
+```bash
+python scripts/live_probe.py --lat 48.1416 --lon 11.5360 --radius 150
+```
+
+## Projektstruktur
+
+```
+custom_components/railradar/   Integration
+  gtfs_static.py               Fahrplan-Download-Index (SQLite)
+  gtfs_rt.py                   GTFS-RT-Parsing und Verspätungsinterpolation
+  passages.py                  Vorbeifahrten und Kartenpositionen
+  coordinator.py               DataUpdateCoordinator
+  feed_manager.py              ZIP-Download, ETag, Indexverwaltung
+  sensor.py / binary_sensor.py / event.py / geo_location.py
+tests/                         Pytest-Suite mit synthetischen Feeds
+blueprints/                    Benachrichtigungs-Blueprint
+docs/                          Quality-Scale-Nachweis, Dashboard-Beispiele
+```
+
+## Lizenz
+
+MIT für den Code. Die Daten unterliegen den oben genannten Lizenzen (CC BY 4.0, ODbL 1.0, CC BY-SA 4.0).

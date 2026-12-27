@@ -1,0 +1,25 @@
+{
+  "entity": {
+    "sensor": {
+      "next_train": {
+        "default": "mdi:train"
+      },
+      "upcoming_trains": {
+        "default": "mdi:train-car"
+      },
+      "data_status": {
+        "default": "mdi:database-check"
+      }
+    },
+    "binary_sensor": {
+      "train_approaching": {
+        "default": "mdi:train-variant"
+      }
+    },
+    "event": {
+      "passage": {
+        "default": "mdi:train-car-passenger"
+      }
+    }
+  }
+}

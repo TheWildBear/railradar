@@ -1,0 +1,22 @@
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "PLW"]
+ignore = ["E501", "RUF046", "RUF007", "SIM102", "SIM105", "SIM108", "B905", "RUF015", "PLW0127"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unused_ignores = true
+files = ["custom_components/railradar"]
+exclude = ["custom_components/railradar/__pycache__"]
+
+[[tool.mypy.overrides]]
+module = ["google.transit.*", "homeassistant.*"]
+ignore_missing_imports = true
+follow_untyped_imports = true
+
+[tool.coverage.run]
+source = ["custom_components/railradar"]

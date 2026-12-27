@@ -1,0 +1,165 @@
+"""RailRadar: live trains at a configurable point in Germany."""
+
+from __future__ import annotations
+
+import logging
+
+import voluptuous as vol
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.const import Platform
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+)
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.typing import ConfigType
+
+from .const import (
+    DOMAIN,
+    SERVICE_NAME_GET_PASSAGES,
+    SERVICE_NAME_REFRESH,
+)
+from .coordinator import RailRadarCoordinator
+from .feed_manager import FeedManager
+
+_LOGGER = logging.getLogger(__name__)
+
+PLATFORMS: list[Platform] = [
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.EVENT,
+    Platform.GEO_LOCATION,
+]
+
+ATTR_CONFIG_ENTRY_ID = "config_entry_id"
+ATTR_LIMIT = "limit"
+
+SERVICE_REFRESH_SCHEMA = vol.Schema(
+    {vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string}
+)
+SERVICE_GET_PASSAGES_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Optional(ATTR_LIMIT): vol.All(vol.Coerce(int), vol.Range(min=1, max=50)),
+    }
+)
+
+
+def _loaded_entry(hass: HomeAssistant, entry_id: str) -> ConfigEntry:
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is None or entry.domain != DOMAIN:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="entry_not_found",
+            translation_placeholders={"entry_id": entry_id},
+        )
+    coordinator: RailRadarCoordinator | None = getattr(entry, "runtime_data", None)
+    if entry.state is not ConfigEntryState.LOADED or coordinator is None:
+        raise ServiceValidationError(
+            translation_domain=DOMAIN,
+            translation_key="entry_not_loaded",
+            translation_placeholders={"entry_id": entry_id},
+        )
+    return entry
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register integration-wide actions once."""
+    hass.data.setdefault(DOMAIN, {})
+
+    async def async_handle_refresh(call: ServiceCall) -> None:
+        entry_id = call.data.get(ATTR_CONFIG_ENTRY_ID)
+        if entry_id:
+            entries = [_loaded_entry(hass, entry_id)]
+        else:
+            entries = [
+                entry
+                for entry in hass.config_entries.async_loaded_entries(DOMAIN)
+                if getattr(entry, "runtime_data", None) is not None
+            ]
+        for entry in entries:
+            coordinator: RailRadarCoordinator = entry.runtime_data
+            await coordinator.async_request_refresh()
+
+    async def async_handle_get_passages(call: ServiceCall) -> ServiceResponse:
+        entry = _loaded_entry(hass, call.data[ATTR_CONFIG_ENTRY_ID])
+        coordinator: RailRadarCoordinator = entry.runtime_data
+        data = coordinator.data
+        if data is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="no_data",
+                translation_placeholders={"entry_id": entry.entry_id},
+            )
+        limit = int(call.data.get(ATTR_LIMIT, coordinator.list_size))
+        return {
+            "config_entry_id": entry.entry_id,
+            "name": entry.title,
+            "updated_at": data.updated_at.isoformat(),
+            "total_upcoming": len(data.upcoming),
+            "realtime": data.rt_ok,
+            "trains": [passage.as_dict() for passage in data.upcoming[:limit]],
+        }
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_NAME_REFRESH,
+        async_handle_refresh,
+        schema=SERVICE_REFRESH_SCHEMA,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_NAME_GET_PASSAGES,
+        async_handle_get_passages,
+        schema=SERVICE_GET_PASSAGES_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up one configured point from a config entry."""
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    feed_manager: FeedManager | None = domain_data.get("feed_manager")
+    if feed_manager is None:
+        feed_manager = FeedManager(hass)
+        domain_data["feed_manager"] = feed_manager
+
+    coordinator = RailRadarCoordinator(hass, entry, feed_manager)
+    await coordinator.async_initial_setup()
+    entry.runtime_data = coordinator
+    await coordinator.async_config_entry_first_refresh()
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    return True
+
+
+async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Reload the entry when options or reconfigured data change."""
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload a config entry and clean up its dynamic map entities."""
+    domain_data = hass.data.get(DOMAIN, {})
+    geo_manager = domain_data.get("geo_managers", {}).pop(entry.entry_id, None)
+    if geo_manager is not None:
+        await geo_manager.async_stop()
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        ir.async_delete_issue(hass, DOMAIN, f"no_trips_{entry.entry_id}")
+        entry.runtime_data = None
+    return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove the cached point index after an entry is deleted."""
+    feed_manager: FeedManager | None = hass.data.get(DOMAIN, {}).get("feed_manager")
+    if feed_manager is not None:
+        await feed_manager.async_remove_index(entry.entry_id)
+    ir.async_delete_issue(hass, DOMAIN, f"no_trips_{entry.entry_id}")

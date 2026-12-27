@@ -1,0 +1,128 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "RailRadar-Punkt einrichten",
+        "description": "Wähle den Punkt (zum Beispiel eine Brücke) und den Radius darum. Erkannt wird jeder Zug, dessen Fahrplanstrecke diesen Kreis quert.",
+        "data": {
+          "name": "Name",
+          "location": "Punkt und Erkennungsradius"
+        },
+        "data_description": {
+          "name": "Erscheint als Gerätename, zum Beispiel „Brücke Hauptstraße“.",
+          "location": "Koordinate auf der Karte wählen und den Radius in Metern setzen. Für eine Brücke reichen meist 100–200 m."
+        }
+      },
+      "reconfigure": {
+        "title": "RailRadar-Punkt anpassen",
+        "description": "Name, Koordinate oder Erkennungsradius ändern. Bei geändertem Punkt oder Radius wird der Fahrplanindex neu aufgebaut.",
+        "data": {
+          "name": "Name",
+          "location": "Punkt und Erkennungsradius"
+        },
+        "data_description": {
+          "name": "Erscheint als Gerätename.",
+          "location": "Neue Koordinate und Radius wählen."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Bitte einen Namen mit 1 bis 80 Zeichen eingeben.",
+      "invalid_location": "Die Koordinate ist ungültig oder der Radius liegt außerhalb von 20–2000 Metern.",
+      "cannot_connect": "Die öffentliche Fahrplan- oder Echtzeitquelle ist gerade nicht erreichbar. Bitte später erneut versuchen."
+    },
+    "abort": {
+      "already_configured": "An dieser Koordinate existiert bereits ein RailRadar-Punkt.",
+      "reconfigure_successful": "Der RailRadar-Punkt wurde aktualisiert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "RailRadar-Optionen",
+        "description": "Listenlänge, Kartendarstellung, Aktualisierungsintervall und Datenabruf einstellen. Version {version}.",
+        "data": {
+          "horizon_minutes": "Vorschauzeitraum",
+          "list_size": "Züge in der Liste",
+          "approaching_lead_minutes": "Vorlaufzeit für „Zug naht“",
+          "map_radius_km": "Kartenradius",
+          "max_map_trains": "Maximale Züge auf der Karte",
+          "update_interval_seconds": "Echtzeit-Aktualisierungsintervall",
+          "static_refresh_days": "Fahrplan aktualisieren",
+          "categories": "Zugkategorien"
+        },
+        "data_description": {
+          "horizon_minutes": "Wie weit voraus nach kommenden Zügen gesucht wird (10–360 Minuten).",
+          "list_size": "Anzahl der Züge in der Listen-Eigenschaft des Sensors „Anstehende Züge“.",
+          "approaching_lead_minutes": "Der Binärsensor „Zug naht“ schaltet so viele Minuten vor dem nächsten Zug ein.",
+          "map_radius_km": "Nur Züge innerhalb dieser Entfernung zum Punkt werden auf der Karte angezeigt. 0 schaltet die Kartenmarker aus.",
+          "max_map_trains": "Obergrenze für gleichzeitige Zugmarker auf der Karte.",
+          "update_interval_seconds": "Wie oft Echtzeitdaten und Positionen aktualisiert werden. Der freie DELFI-Feed ändert sich alle 10 Sekunden; 60 Sekunden sind ein guter Kompromiss.",
+          "static_refresh_days": "Wie oft die großen Fahrplandateien (zusammen etwa 220 MB) geladen und indexiert werden. Kurzfristige Fahrplanausnahmen werden mit diesem Intervall nachgezogen.",
+          "categories": "Nur Züge der ausgewählten Kategorien werden angezeigt."
+        }
+      }
+    }
+  },
+  "selector": {
+    "category": {
+      "options": {
+        "long_distance": "Fernverkehr (ICE, IC, EC, …)",
+        "regional": "Regionalverkehr (RE, RB, IRE, …)",
+        "sbahn": "S-Bahn",
+        "other": "Sonstige Schienenfahrzeuge"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "next_train": {
+        "name": "Nächster Zug"
+      },
+      "upcoming_trains": {
+        "name": "Anstehende Züge"
+      },
+      "data_status": {
+        "name": "Datenstatus",
+        "state": {
+          "realtime": "Echtzeit",
+          "schedule_only": "Nur Fahrplan"
+        }
+      }
+    },
+    "binary_sensor": {
+      "train_approaching": {
+        "name": "Zug naht"
+      }
+    },
+    "event": {
+      "passage": {
+        "name": "Zugdurchfahrt",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "passing": "Durchfahrt"
+            }
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "Der RailRadar-Konfigurationseintrag {entry_id} wurde nicht gefunden."
+    },
+    "entry_not_loaded": {
+      "message": "Der RailRadar-Konfigurationseintrag {entry_id} ist nicht geladen."
+    },
+    "no_data": {
+      "message": "Der RailRadar-Konfigurationseintrag {entry_id} hat noch keine Daten. Bitte gleich noch einmal versuchen."
+    }
+  },
+  "issues": {
+    "no_trips": {
+      "title": "Keine Züge bei {name} gefunden",
+      "description": "Keine Fahrplanstrecke quert den Erkennungskreis um {name} (Radius {radius} m). Prüfe Koordinate und Radius in den Integrationsoptionen. Beim ersten Start kann der Fahrplanindex auch noch aufgebaut werden; diese Meldung verschwindet automatisch, sobald Züge gefunden werden."
+    }
+  }
+}

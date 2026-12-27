@@ -1,0 +1,106 @@
+"""Constants for RailRadar."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Final
+
+DOMAIN: Final = "railradar"
+NAME: Final = "RailRadar"
+VERSION: Final = "0.1.0"
+
+# Data sources (all public, no API key required).
+GTFS_FEEDS: Final = {
+    "fv": {
+        "name": "Schienenfernverkehr Deutschland (mit shapes.txt)",
+        "url": "https://download.gtfs.de/germany/fv_free/latest-shapes.zip",
+        "cache_name": "fv_shapes.zip",
+    },
+    "rv": {
+        "name": "Schienenregionalverkehr Deutschland (mit shapes.txt)",
+        "url": "https://download.gtfs.de/germany/rv_free/latest-shapes.zip",
+        "cache_name": "rv_shapes.zip",
+    },
+}
+GTFS_REALTIME_URL: Final = "https://realtime.gtfs.de/realtime-free.pb"
+GTFS_SOURCE_URL: Final = "https://gtfs.de/de/feeds/"
+
+# Configuration keys stored in ConfigEntry.data.
+CONF_NAME: Final = "name"
+CONF_LOCATION: Final = "location"
+CONF_LATITUDE: Final = "latitude"
+CONF_LONGITUDE: Final = "longitude"
+CONF_RADIUS: Final = "radius"
+
+# Options (and defaults).
+CONF_HORIZON_MINUTES: Final = "horizon_minutes"
+CONF_LIST_SIZE: Final = "list_size"
+CONF_MAP_RADIUS_KM: Final = "map_radius_km"
+CONF_MAX_MAP_TRAINS: Final = "max_map_trains"
+CONF_APPROACHING_LEAD_MINUTES: Final = "approaching_lead_minutes"
+CONF_UPDATE_INTERVAL_SECONDS: Final = "update_interval_seconds"
+CONF_STATIC_REFRESH_DAYS: Final = "static_refresh_days"
+CONF_CATEGORIES: Final = "categories"
+
+DEFAULT_RADIUS_M: Final = 150.0
+DEFAULT_HORIZON_MINUTES: Final = 120
+DEFAULT_LIST_SIZE: Final = 5
+DEFAULT_MAP_RADIUS_KM: Final = 20.0
+DEFAULT_MAX_MAP_TRAINS: Final = 30
+DEFAULT_APPROACHING_LEAD_MINUTES: Final = 5
+MIN_APPROACHING_LEAD_MINUTES: Final = 1
+MAX_APPROACHING_LEAD_MINUTES: Final = 60
+DEFAULT_UPDATE_INTERVAL_SECONDS: Final = 60
+DEFAULT_STATIC_REFRESH_DAYS: Final = 7
+
+MIN_HORIZON_MINUTES: Final = 10
+MAX_HORIZON_MINUTES: Final = 360
+MIN_LIST_SIZE: Final = 1
+MAX_LIST_SIZE: Final = 20
+MIN_RADIUS_M: Final = 20.0
+MAX_RADIUS_M: Final = 2000.0
+MIN_MAP_RADIUS_KM: Final = 0.0
+MAX_MAP_RADIUS_KM: Final = 50.0
+MIN_MAX_MAP_TRAINS: Final = 1
+MAX_MAX_MAP_TRAINS: Final = 100
+MIN_UPDATE_INTERVAL_SECONDS: Final = 30
+MAX_UPDATE_INTERVAL_SECONDS: Final = 300
+MIN_STATIC_REFRESH_DAYS: Final = 1
+MAX_STATIC_REFRESH_DAYS: Final = 14
+
+CATEGORY_LONG_DISTANCE: Final = "long_distance"
+CATEGORY_REGIONAL: Final = "regional"
+CATEGORY_SBAHN: Final = "sbahn"
+CATEGORY_OTHER: Final = "other"
+ALL_CATEGORY_GROUPS: Final = (
+    CATEGORY_LONG_DISTANCE,
+    CATEGORY_REGIONAL,
+    CATEGORY_SBAHN,
+    CATEGORY_OTHER,
+)
+DEFAULT_CATEGORIES: Final = [
+    CATEGORY_LONG_DISTANCE,
+    CATEGORY_REGIONAL,
+    CATEGORY_SBAHN,
+]
+
+ATTR_TRAINS: Final = "trains"
+ATTR_TOTAL_UPCOMING: Final = "total_upcoming"
+ATTR_UPDATED_AT: Final = "updated_at"
+
+DEFAULT_UPDATE_INTERVAL: Final = timedelta(seconds=DEFAULT_UPDATE_INTERVAL_SECONDS)
+RT_MAX_AGE_SECONDS: Final = 180
+
+SERVICE_NAME_GET_PASSAGES: Final = "get_passages"
+SERVICE_NAME_REFRESH: Final = "refresh"
+
+CACHE_DIRNAME: Final = "railradar"
+INDEX_DB_NAME: Final = "index.sqlite"
+STATIC_META_NAME: Final = "static_meta.json"
+
+# Attribution required by the data licences.
+DATA_ATTRIBUTION: Final = (
+    "Fahrplandaten: DELFI e.V. / gtfs.de (CC BY 4.0). "
+    "shapes.txt: OpenStreetMap-Mitwirkende (ODbL 1.0). "
+    "Echtzeitdaten: gtfs.de / DELFI (CC BY-SA 4.0)."
+)

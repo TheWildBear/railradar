@@ -1,0 +1,13 @@
+{
+  "domain": "railradar",
+  "name": "RailRadar",
+  "codeowners": ["@koke"],
+  "config_flow": true,
+  "dependencies": ["geo_location"],
+  "documentation": "https://github.com/koke/railradar",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/koke/railradar/issues",
+  "requirements": ["gtfs-realtime-bindings==3.0.0"],
+  "version": "0.1.0"
+}

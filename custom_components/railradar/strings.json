@@ -1,0 +1,128 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up RailRadar point",
+        "description": "Pick the point (for example a bridge) and the radius around it. Every train whose scheduled route crosses this circle is detected.",
+        "data": {
+          "name": "Name",
+          "location": "Point and detection radius"
+        },
+        "data_description": {
+          "name": "Shown as device name, for example \"Bridge Main Street\".",
+          "location": "Select the coordinate on the map and set the radius in metres. A radius of 100–200 m is usually enough for a bridge."
+        }
+      },
+      "reconfigure": {
+        "title": "Adjust RailRadar point",
+        "description": "Change the name, coordinate or detection radius. The static timetable index is rebuilt if the point or radius changes.",
+        "data": {
+          "name": "Name",
+          "location": "Point and detection radius"
+        },
+        "data_description": {
+          "name": "Shown as device name.",
+          "location": "Select the new coordinate and radius."
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Please enter a name with 1 to 80 characters.",
+      "invalid_location": "The coordinate is invalid or the radius is outside 20–2000 metres.",
+      "cannot_connect": "The public timetable or realtime source is currently unreachable. Please try again later."
+    },
+    "abort": {
+      "already_configured": "A RailRadar point already exists at this coordinate.",
+      "reconfigure_successful": "The RailRadar point was updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "RailRadar options",
+        "description": "Tune list length, map display, update interval and data refresh. Version {version}.",
+        "data": {
+          "horizon_minutes": "Look-ahead window",
+          "list_size": "Trains in the list",
+          "approaching_lead_minutes": "Approaching lead time",
+          "map_radius_km": "Map radius",
+          "max_map_trains": "Maximum trains on the map",
+          "update_interval_seconds": "Realtime update interval",
+          "static_refresh_days": "Refresh timetable",
+          "categories": "Train categories"
+        },
+        "data_description": {
+          "horizon_minutes": "How far ahead upcoming trains are searched (10–360 minutes).",
+          "list_size": "Number of trains stored in the list attribute of the upcoming-trains sensor.",
+          "approaching_lead_minutes": "The approaching binary sensor turns on this many minutes before the next train.",
+          "map_radius_km": "Only trains within this distance of the point are shown on the map. 0 disables map markers.",
+          "max_map_trains": "Upper limit for live train markers on the map.",
+          "update_interval_seconds": "How often realtime data and positions are refreshed. The free DELFI feed changes every 10 seconds; 60 seconds is a good compromise.",
+          "static_refresh_days": "How often the large static timetable files (about 220 MB) are downloaded and indexed. Short-term timetable exceptions are refreshed with this interval.",
+          "categories": "Only trains from the selected categories are shown."
+        }
+      }
+    }
+  },
+  "selector": {
+    "category": {
+      "options": {
+        "long_distance": "Long-distance trains (ICE, IC, EC, …)",
+        "regional": "Regional trains (RE, RB, IRE, …)",
+        "sbahn": "S-Bahn",
+        "other": "Other rail vehicles"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "next_train": {
+        "name": "Next train"
+      },
+      "upcoming_trains": {
+        "name": "Upcoming trains"
+      },
+      "data_status": {
+        "name": "Data status",
+        "state": {
+          "realtime": "Realtime",
+          "schedule_only": "Schedule only"
+        }
+      }
+    },
+    "binary_sensor": {
+      "train_approaching": {
+        "name": "Train approaching"
+      }
+    },
+    "event": {
+      "passage": {
+        "name": "Train passage",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "passing": "Passing"
+            }
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "RailRadar configuration entry {entry_id} was not found."
+    },
+    "entry_not_loaded": {
+      "message": "RailRadar configuration entry {entry_id} is not loaded."
+    },
+    "no_data": {
+      "message": "RailRadar configuration entry {entry_id} has no data yet. Please try again shortly."
+    }
+  },
+  "issues": {
+    "no_trips": {
+      "title": "No trains found at {name}",
+      "description": "No scheduled train route crosses the detection circle around {name} (radius {radius} m). Check the coordinate and radius in the integration settings. The first timetable index can also still be building; this message disappears automatically once trains are found."
+    }
+  }
+}

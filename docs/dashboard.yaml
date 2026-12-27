@@ -1,0 +1,42 @@
+# Beispiel-Dashboard für RailRadar.
+# Ersetze "testpunkt_hackerbrucke" durch den Entity-Slug deines Punktes
+# (Einstellungen -> Geräte & Dienste -> RailRadar -> Gerät -> Entitäten).
+title: Züge an der Brücke
+views:
+  - title: Brücke
+    path: bruecke
+    icon: mdi:train
+    cards:
+      - type: markdown
+        title: Nächste Züge
+        content: |
+          {% set s = 'sensor.testpunkt_hackerbrucke_upcoming_trains' %}
+          **{{ states(s) }} Züge** in den nächsten {{ state_attr(s, 'horizon_minutes') }} Minuten
+          {% if state_attr(s, 'realtime') %}· Echtzeit{% else %}· nur Fahrplan{% endif %}
+
+          {% for t in state_attr(s, 'trains') or [] %}
+          - **{{ t.line }}** · {{ t.origin }} → {{ t.destination }}
+            · {{ as_timestamp(t.estimated) | timestamp_custom('%H:%M') }}
+            {% if t.delay_seconds > 0 %}· +{{ (t.delay_seconds / 60) | round(0, 'ceil') | int }} min{% endif %}
+            {% if not t.realtime %}· Fahrplan{% endif %}
+          {% else %}
+          - Keine Züge im Vorschauzeitraum.
+          {% endfor %}
+      - type: entities
+        title: Status
+        entities:
+          - entity: sensor.testpunkt_hackerbrucke_next_train
+            name: Nächster Zug
+          - entity: binary_sensor.testpunkt_hackerbrucke_train_approaching
+            name: Zug naht
+          - entity: sensor.testpunkt_hackerbrucke_data_status
+            name: Datenstatus
+      - type: map
+        title: Live-Karte
+        # Blendet automatisch alle aktuellen RailRadar-Zugmarker ein (auch
+        # neu hinzugekommene), ohne andere Geräte-Tracker anzuzeigen.
+        geo_location_sources:
+          - railradar
+        hours_to_show: 0
+        theme_mode: auto
+        default_zoom: 12

@@ -1,0 +1,13 @@
+.venv/
+.cache/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+__pycache__/
+*.pyc
+*.sqlite
+*.building
+*.part
+dist/

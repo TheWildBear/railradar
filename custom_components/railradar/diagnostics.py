@@ -1,0 +1,56 @@
+"""Diagnostics download for RailRadar."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+
+from .const import DATA_ATTRIBUTION, DOMAIN, VERSION
+from .coordinator import RailRadarCoordinator
+
+
+async def async_get_config_entry_diagnostics(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> dict[str, Any]:
+    """Return non-sensitive diagnostic information for a config entry."""
+    coordinator: RailRadarCoordinator = entry.runtime_data
+    data = coordinator.data
+    result: dict[str, Any] = {
+        "integration": {"domain": DOMAIN, "version": VERSION},
+        "entry": {
+            "title": entry.title,
+            "data": dict(entry.data),
+            "options": dict(entry.options),
+            "state": str(entry.state),
+        },
+        "attribution": DATA_ATTRIBUTION,
+    }
+    if data is None:
+        result["coordinator"] = {"last_update_success": coordinator.last_update_success}
+        return result
+    meta = data.index_meta
+    result["coordinator"] = {
+        "last_update_success": coordinator.last_update_success,
+        "updated_at": data.updated_at.isoformat(),
+        "realtime_ok": data.rt_ok,
+        "realtime_timestamp": data.rt_timestamp,
+        "realtime_error": data.rt_error,
+        "upcoming_count": len(data.upcoming),
+        "map_train_count": len(data.map_trains),
+        "index": {
+            "built_at": meta.built_at,
+            "feed_version": meta.feed_version,
+            "trip_count": meta.trip_count,
+            "shape_count": meta.shape_count,
+            "source": meta.source,
+        },
+        "upcoming_sample": [
+            passage.as_dict() for passage in data.upcoming[:10]
+        ],
+        "map_sample": [
+            train.as_attributes() for train in data.map_trains[:5]
+        ],
+    }
+    return result
