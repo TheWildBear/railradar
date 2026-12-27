@@ -1,4 +1,24 @@
-"""GTFS-Realtime parsing and delay interpolation for RailRadar."""
+"""GTFS-Realtime parsing and delay interpolation for RailRadar.
+
+The free DELFI feed contains trip updates with delays per stop. RailRadar
+needs two things from it:
+
+1. ``effective_stop_times``: scheduled arrival/departure times plus a delay
+   for every stop of a trip. Delays from updated stops are interpolated
+   linearly by scheduled time for stops without their own update; without
+   any stop updates the optional trip-level ``delay`` is used.
+2. ``crossing_estimate``: the delay at the point between the previous and
+   next stop. It interpolates the *effective* departure of the previous stop
+   and arrival of the next stop at the crossing fraction, which also covers
+   trains that do not stop at the point.
+
+Absolute times in updates (``arrival.time``/``departure.time``) are converted
+to delays when no explicit ``delay`` field is present, as permitted by GTFS-RT.
+A trip is treated as cancelled when the trip itself is marked cancelled/deleted
+or when all reported stops are skipped. The parser is synchronous and runs in
+the executor; the protobuf dependency is imported lazily so diagnostics and
+unit tests can load the module without it.
+"""
 
 from __future__ import annotations
 

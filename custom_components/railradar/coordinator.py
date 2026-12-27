@@ -1,4 +1,29 @@
-"""Data update coordinator for RailRadar."""
+"""Data update coordinator for RailRadar.
+
+Refresh pipeline (one coordinator update)
+-----------------------------------------
+1. ``FeedManager.async_ensure_index`` returns the point Index, rebuilding it
+   when the configured refresh interval elapsed or coordinates changed. If a
+   rebuild fails, an existing index keeps working (``UpdateFailed`` only when
+   there is no index at all).
+2. ``_async_fetch_live`` picks live data according to ``live_mode``:
+
+   * ``hybrid``: fetch OpenBoards every refresh; fetch GTFS-RT only when its
+     own (configurable, default 180 s) interval elapsed and merge both.
+   * ``auto``: OpenBoards if credentials exist, otherwise/on failure GTFS-RT.
+   * ``openboards``: OpenBoards only.
+   * ``gtfs_rt``: free feed only.
+
+3. ``compute_from_index`` runs in an executor thread: it reads calendar,
+   trips, stops and shapes from SQLite, computes passages and interpolates
+   map positions.
+4. Counts per source are derived for the data-status/diagnostics sensors and
+   the passage event fires for every train whose estimated time lies between
+   the previous and current update.
+
+All blocking work is pushed to executor threads; only the aiohttp calls run
+on the event loop.
+"""
 
 from __future__ import annotations
 

@@ -1,8 +1,15 @@
 """OpenStation NeTEx name → EVA directory for DB OpenBoards requests.
 
 OpenStation (DB InfraGO, CC0) is downloaded without credentials from
-https://bahnhof.de/daten/netex. Only station names and EVA numbers are kept;
-the large XML file is parsed in a streaming fashion and deleted afterwards.
+https://bahnhof.de/daten/netex (about 19 MB gzip / 297 MB XML) and parsed in
+one streaming pass. Only station names and EVA numbers are kept in a compact
+JSON file; the XML file is deleted afterwards. The directory is refreshed
+monthly by :class:`~.feed_manager.FeedManager`.
+
+Name matching handles GTFS variants such as ``München Hbf Gl.27-36`` (platform
+suffix removed), umlauts/hyphens and optional parenthetical qualifiers.
+Ambiguous base names (for example several ``Neustadt`` stations) are never
+resolved by the fallback, to avoid querying the wrong station.
 """
 
 from __future__ import annotations

@@ -1,4 +1,22 @@
-"""Compute passages at the configured point and live train positions."""
+"""Compute passages at the configured point and live train positions.
+
+``compute_passages``
+    Expands the timetable index for yesterday/today/tomorrow service dates,
+    applies calendar exceptions, overlays realtime delays/cancellations and
+    returns non-cancelled passages in chronological order. Trains remain in
+    the list for a short grace period (30 s) after their estimated time, so a
+    slightly late realtime update does not make the next train disappear
+    immediately. The source label of each passage comes from
+    ``RtFeed.sources`` (``openboards``, ``gtfs-rt``, ``gtfs-rt+openboards``
+    or ``schedule``).
+
+``compute_map_position`` / ``compute_positions``
+    Interpolates the current position of an upcoming train on its route shape
+    using the effective stop times. Markers appear briefly while boarding,
+    while dwelling at a stop and while running between stops, but only inside
+    the configured map radius. Positions are always derived from timetable,
+    realtime data and route geometry - never from GPS.
+"""
 
 from __future__ import annotations
 

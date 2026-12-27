@@ -1,4 +1,10 @@
-"""Event entity fired when a train passes the configured point."""
+"""Event entity fired when a train passes the configured point.
+
+The coordinator computes ``newly_passed`` as passages whose estimated time
+lies between the previous and the current update. This entity turns each of
+them into a ``passing`` event with the compact train attributes, which makes
+automations independent of entity-id naming.
+"""
 
 from __future__ import annotations
 

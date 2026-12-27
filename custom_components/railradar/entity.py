@@ -1,4 +1,9 @@
-"""Base entities for RailRadar."""
+"""Shared base entity and device description for static RailRadar entities.
+
+All static entities belong to one service device per configured point, use
+``has_entity_name`` and stable unique IDs derived from the config entry ID, and
+rely on the coordinator for availability and state updates.
+"""
 
 from __future__ import annotations
 

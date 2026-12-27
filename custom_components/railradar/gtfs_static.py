@@ -1,8 +1,28 @@
 """Build a compact SQLite index of all trips passing a configured point.
 
-This module is synchronous and is meant to run in an executor thread. It
-streams the (large) DELFI/gtfs.de ZIP files and never keeps all shape points in
-memory at once.
+Input: the two Germany-wide DELFI/gtfs.de ZIP archives (FV + RV, each with
+``shapes.txt``). Output: one SQLite database per point, containing only the
+corridor data relevant for that point.
+
+Build steps per feed
+--------------------
+1. **Scan shapes (pass 1):** stream ``shapes.txt`` and project every segment
+   onto the target coordinate. Shapes whose minimum distance is within the
+   detection radius are recorded with distance along the shape, crossing
+   point and bearing.
+2. **Store shapes (pass 2):** stream the file again and keep the complete
+   polylines only for candidate shapes. Candidate IDs are needed for map
+   position interpolation later.
+3. **Trips/routes/agencies:** keep trips using candidate shapes; derive line,
+   category group and operator name.
+4. **Calendar:** store weekly rules and exception dates (``calendar.txt`` /
+   ``calendar_dates.txt``).
+5. **Stop times:** keep stops of candidate trips, interpolate the scheduled
+   passing time from the surrounding stop departure/arrival times, and store
+   all stops (needed for map interpolation and OpenBoards anchor planning).
+6. **Atomic swap:** write ``index.sqlite.building`` and rename it.
+
+The module is synchronous on purpose and runs in an executor thread.
 """
 
 from __future__ import annotations

@@ -1,4 +1,13 @@
-"""Sensors for RailRadar."""
+"""Sensors for RailRadar.
+
+* ``next_train`` - timestamp of the next train plus its full details as
+  attributes (used by dashboards and automations).
+* ``upcoming_trains`` - count within the look-ahead window; the ``trains``
+  attribute holds the configured number of next trains for dashboards.
+* ``data_status`` - diagnostic sensor showing ``realtime``/``schedule_only``
+  and how many upcoming trains came from OpenBoards, from the GTFS-RT gap
+  filler, plus feed age and index metadata.
+"""
 
 from __future__ import annotations
 

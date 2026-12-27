@@ -1,4 +1,10 @@
-"""Diagnostics download for RailRadar."""
+"""Diagnostics download for RailRadar.
+
+The download contains the entry data/options (with the OpenBoards API key
+redacted), coordinator health, static index metadata, the current realtime
+source counters and small samples of upcoming trains/map markers. No other
+secrets exist in this integration.
+"""
 
 from __future__ import annotations
 

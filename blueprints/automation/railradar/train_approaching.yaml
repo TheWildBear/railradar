@@ -5,7 +5,7 @@ blueprint:
     auf „on“ wechselt. Die Nachricht enthält Linie, Start, Ziel und
     geschätzte Vorbeifahrtzeit des nächsten Zuges.
   domain: automation
-  source_url: https://github.com/koke/railradar/blob/main/blueprints/automation/railradar/train_approaching.yaml
+  source_url: https://github.com/TheWildBear/railradar/blob/main/blueprints/automation/railradar/train_approaching.yaml
   input:
     approach_entity:
       name: Binärsensor „Zug naht“

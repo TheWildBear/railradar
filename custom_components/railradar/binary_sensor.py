@@ -1,4 +1,10 @@
-"""Binary sensor for an approaching train."""
+"""Binary sensor for an approaching train.
+
+The sensor is ``on`` from the configured lead time before the next train's
+estimated passage until shortly after it. It carries the next train's details
+as attributes so notification actions and templates do not need a second
+entity lookup.
+"""
 
 from __future__ import annotations
 

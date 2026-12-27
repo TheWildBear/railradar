@@ -1,4 +1,20 @@
-"""Live train positions as geo_location entities for the HA map card."""
+"""Live train positions as geo_location entities for the HA map card.
+
+Home Assistant map cards can either list individual entities or subscribe to
+a geolocation *source*. RailRadar uses the second approach: every marker has
+``source = "railradar"``, so a dashboard only needs
+``geo_location_sources: [railradar]`` and new markers appear automatically.
+
+Entity lifecycle
+----------------
+* The coordinator update listener adds a marker for each entry in
+  ``PointData.map_trains``.
+* Existing markers are updated in place (name, coordinates, attributes).
+* Markers that left the map radius or finished their trip are removed via
+  ``async_remove(force_remove=True)`` and also deleted from the entity
+  registry, so no unavailable leftovers accumulate.
+* ``async_stop`` removes all markers on unload/removal of the config entry.
+"""
 
 from __future__ import annotations
 

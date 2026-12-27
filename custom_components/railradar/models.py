@@ -1,4 +1,16 @@
-"""Typed data models used by RailRadar."""
+"""Typed data models used by RailRadar.
+
+The models separate four concerns:
+
+* Static timetable: :class:`Crossing`, :class:`StopTime`, :class:`ShapeRecord`,
+  :class:`TripRecord`, :class:`CalendarData`.
+* Realtime input: :class:`RtFeed`, :class:`RtTripUpdate`,
+  :class:`RtStopUpdate`. OpenBoards and GTFS-RT are both converted into this
+  common shape so downstream code has a single code path.
+* Computed result: :class:`Passage` (one train at the point) and
+  :class:`TrainPosition` (interpolated map marker).
+* Coordinator output: :class:`PointData`, consumed by all entities.
+"""
 
 from __future__ import annotations
 

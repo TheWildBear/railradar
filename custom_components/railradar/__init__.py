@@ -1,4 +1,28 @@
-"""RailRadar: live trains at a configurable point in Germany."""
+"""RailRadar integration entry point.
+
+Lifecycle overview
+------------------
+``async_setup``
+    Registers the integration-wide actions ``railradar.refresh`` and
+    ``railradar.get_passages`` once (Bronze rule ``action-setup``).
+
+``async_setup_entry``
+    Creates one shared :class:`FeedManager` in ``hass.data[DOMAIN]``, builds a
+    :class:`RailRadarCoordinator` per configured point, prepares the static
+    point index (or raises ``ConfigEntryNotReady`` so Home Assistant retries),
+    performs the first refresh and forwards the platforms
+    ``sensor``, ``binary_sensor``, ``event`` and ``geo_location``.
+
+``_async_update_listener``
+    Reloads the entry whenever options or reconfigured data change. Reloading
+    is cheap when the point did not move because the SQLite index is kept.
+
+``async_unload_entry`` / ``async_remove_entry``
+    Unload removes dynamic map markers, cancels repair issues and keeps the
+    cached index for a later reload. Removing the entry finally deletes the
+    SQLite index. The downloaded static ZIP files and the OpenStation station
+    directory stay in ``config/railradar`` so recreating a point is fast.
+"""
 
 from __future__ import annotations
 

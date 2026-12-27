@@ -1,4 +1,29 @@
-"""Constants for RailRadar."""
+"""Central constants, defaults and tunables for RailRadar.
+
+Keeping every string literal and numeric limit here makes the configuration
+schema, coordinator, diagnostics and tests agree on the same values.
+
+Config entry layout
+-------------------
+``entry.data``
+    The fixed identity of a point: ``name`` and ``location`` (latitude,
+    longitude, detection radius in metres). Changed by the reconfigure flow;
+    a moved point rebuilds its SQLite index.
+
+``entry.options``
+    Behavioural settings changed in the options flow: horizon, list size,
+    approaching lead time, map radius/count, refresh intervals, category
+    filter and the live data source including optional DB OpenBoards
+    credentials. Sensitive credentials are stored here too, but redacted in
+    diagnostics.
+
+Live modes
+----------
+``hybrid``      OpenBoards primary + GTFS-RT gap filler at a slower cadence.
+``auto``        OpenBoards with GTFS-RT fallback, never both in parallel.
+``openboards``  DB OpenBoards only; failures leave schedule-only data.
+``gtfs_rt``     Free DELFI/gtfs.de feed only; credentials are ignored.
+"""
 
 from __future__ import annotations
 

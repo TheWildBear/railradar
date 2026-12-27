@@ -1,5 +1,11 @@
 # RailRadar
 
+[![CI](https://github.com/TheWildBear/railradar/actions/workflows/ci.yml/badge.svg)](https://github.com/TheWildBear/railradar/actions/workflows/ci.yml)
+[![GitHub release](https://img.shields.io/github/v/release/TheWildBear/railradar)](https://github.com/TheWildBear/railradar/releases)
+[![License: MIT](https://img.shields.io/badge/code-MIT-blue.svg)](LICENSE)
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.2%2B-41BDF5.svg)](https://www.home-assistant.io/)
+[![Quality Scale](https://img.shields.io/badge/Quality%20Scale-Platinum--orientiert-2E7D32.svg)](docs/quality_scale.md)
+
 RailRadar ist eine Home-Assistant-Custom-Integration, die zeigt, welche Züge in den nächsten Minuten an einem frei wählbaren Punkt in Deutschland vorbeikommen – zum Beispiel an einer Brücke. Zusätzlich werden die Züge, die auf dem Weg zu diesem Punkt sind, so live wie mit offenen Daten möglich auf der Home-Assistant-Karte dargestellt.
 
 - **Punkt statt Bahnhof:** Jede Fahrplanstrecke zählt, die den gewählten Kreis (Standard 150 m) quert – auch wenn der Zug dort nicht hält.
@@ -7,7 +13,10 @@ RailRadar ist eine Home-Assistant-Custom-Integration, die zeigt, welche Züge in
 - **Karte:** Züge, die den Punkt in den nächsten Minuten passieren, als `geo_location`-Marker auf der eingebauten Karte.
 - **Automationen:** Binärsensor „Zug naht“, Event „Zugdurchfahrt“ und ein Blueprint für Benachrichtigungen.
 - **Ohne Zugangsdaten:** nutzt die offenen DELFI-/gtfs.de-Fahrplandaten und den freien GTFS-Realtime-Stream.
-- **Kein Backend, keine Cloud des Autors:** Home Assistant spricht direkt mit gtfs.de.
+- **Mit DB-API-Marketplace-Zugang:** Hybrid-Modus mit DB OpenBoards als Hauptquelle und GTFS-RT als Lückenfüller (Intervall einstellbar, Standard 180 s).
+- **Kein Backend, keine Cloud des Autors:** Home Assistant spricht direkt mit gtfs.de, bahnhof.de und – falls konfiguriert – apis.deutschebahn.com.
+
+**Dokumentation:** [Architektur](docs/architecture.md) · [Datenquellen](docs/data_sources.md) · [Entwicklung](docs/development.md) · [Quality Scale](docs/quality_scale.md) · [Changelog](CHANGELOG.md) · [Beitragen](CONTRIBUTING.md) · [Sicherheit](SECURITY.md)
 
 ## Aktueller Umfang
 
@@ -36,13 +45,15 @@ Die Integrationsdokumentation und die Diagnose enthalten die Namensnennung. Bei 
 
 ## Installation
 
-### Variante A: HACS/Marketplace (Custom Repository)
+### Variante A: Home Assistant Marketplace (früher HACS)
 
-1. HACS/Marketplace → Integrationen → Drei-Punkte-Menü → **Benutzerdefiniertes Repository hinzufügen**.
-2. Repository-URL dieses Projekts eintragen, Typ **Integration**.
+1. **Home Assistant Marketplace** öffnen → **Integrationen** → Drei-Punkte-Menü → **Benutzerdefiniertes Repository hinzufügen**.
+2. Repository-URL `https://github.com/TheWildBear/railradar` eintragen, Typ **Integration**.
 3. „RailRadar“ installieren und Home Assistant neu starten.
 
-Voraussetzung: Das Projekt muss in einem Git-Repository liegen, das HACS erreichen kann. Für die lokale Installation siehe Variante B.
+> **Hinweis zur Datei `hacs.json`:** Der Marketplace hat den alten Namen HACS ersetzt; die Metadatendatei im Repository heißt aus Kompatibilitätsgründen weiterhin `hacs.json`. In der Oberfläche und in der Dokumentation wird ausschließlich vom **Home Assistant Marketplace** gesprochen.
+
+Voraussetzung ist ein öffentliches Git-Repository, das der Marketplace erreichen kann. Für die lokale Installation siehe Variante B.
 
 ### Variante B: Manuell
 
@@ -245,7 +256,7 @@ Die Position ist daher eine Interpolation entlang der richtigen Strecke – an B
 ## Deinstallation
 
 1. **Einstellungen → Geräte & Dienste → RailRadar** öffnen und den bzw. die Punkte löschen. Dabei werden Gerät, Entitäten, Reparaturhinweise und der zwischengespeicherte Index (`config/railradar/index_<entry_id>.sqlite`) entfernt.
-2. Integration über das Drei-Punkte-Menü entfernen (bei manueller Installation) bzw. in HACS/Marketplace deinstallieren.
+2. Integration über das Drei-Punkte-Menü entfernen (bei manueller Installation) bzw. im **Home Assistant Marketplace** deinstallieren.
 3. Optional den Ordner `config/railradar` löschen – er enthält zusätzlich die Fahrplan-ZIPs (ca. 220 MB) für eine schnellere Neueinrichtung.
 
 ## Fehlerbehebung
@@ -275,7 +286,7 @@ python3 -m venv .venv
 .venv/bin/ruff check custom_components tests scripts
 ```
 
-Aktueller Stand: 96 Tests, 98 % Abdeckung, mypy strict und ruff ohne Befunde. Die Tests verwenden synthetische GTFS-, GTFS-RT-, OpenBoards- und OpenStation-Daten (kein Netzwerk nötig). Manueller Test mit echten Daten:
+Aktueller Stand: 96 Tests, 98 % Abdeckung, mypy strict und ruff ohne Befunde. Die Tests verwenden synthetische GTFS-, GTFS-RT-, OpenBoards- und OpenStation-Daten (kein Netzwerk nötig). Details zur Mitarbeit stehen in [`CONTRIBUTING.md`](CONTRIBUTING.md), die CI-Ausführung in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Manueller Test mit echten Daten:
 
 ```bash
 python scripts/live_probe.py --lat 48.1416 --lon 11.5360 --radius 150
@@ -293,9 +304,12 @@ custom_components/railradar/   Integration
   coordinator.py               DataUpdateCoordinator
   feed_manager.py              ZIP-Download, ETag, Indexverwaltung
   sensor.py / binary_sensor.py / event.py / geo_location.py
-tests/                         Pytest-Suite mit synthetischen Feeds
+tests/                         Pytest-Suite mit synthetischen Feeds und HA-Harness
 blueprints/                    Benachrichtigungs-Blueprint
-docs/                          Quality-Scale-Nachweis, Dashboard-Beispiele
+docs/                          Architektur, Datenquellen, Entwicklung, Quality Scale, Dashboard
+.github/workflows/ci.yml       CI: Tests, Coverage, mypy, ruff
+CHANGELOG.md                   Versionshistorie
+hacs.json                      Marketplace-Metadaten (historischer Dateiname)
 ```
 
 ## Lizenz

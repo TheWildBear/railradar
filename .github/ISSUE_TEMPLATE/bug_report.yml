@@ -1,0 +1,65 @@
+name: Fehlerbericht
+description: Etwas funktioniert nicht wie erwartet
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke für den Bericht! Bitte **keine** API-Keys, Client-IDs oder anderen Zugangsdaten einfügen.
+  - type: input
+    id: version
+    attributes:
+      label: RailRadar-Version
+      placeholder: "0.3.0"
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant Version und Installationsart
+      placeholder: "2026.12.3, HA OS"
+    validations:
+      required: true
+  - type: dropdown
+    id: live_mode
+    attributes:
+      label: Live-Datenquelle
+      options:
+        - Hybrid
+        - Automatisch
+        - Nur DB OpenBoards
+        - DELFI / GTFS-RT
+        - Unbekannt
+  - type: input
+    id: point
+    attributes:
+      label: Punkt (Koordinaten optional) und Radius
+      placeholder: "z. B. 48.14, 11.54, 150 m"
+  - type: textarea
+    id: expected
+    attributes:
+      label: Erwartetes Verhalten
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Tatsächliches Verhalten
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs und Diagnose
+      description: Relevante Zeilen aus Einstellungen → System → Protokolle (nach RailRadar filtern) und ggf. Diagnose-Download. Keine Zugangsdaten einfügen.
+      render: text
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checkliste
+      options:
+        - label: Ich habe keine Zugangsdaten oder persönlichen Daten in diesem Bericht.
+          required: true
+        - label: Ich habe die bekannten Grenzen in README und docs/data_sources.md gelesen.
+          required: true

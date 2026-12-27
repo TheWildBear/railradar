@@ -1,11 +1,40 @@
 """DB OpenBoards client and adapter for RailRadar.
 
-OpenBoards is DB InfraGO's realtime departure/arrival board API. RailRadar
-does not download the 10 MB nationwide GTFS-RT feed in this mode. Instead it
-asks only for the stations that are the nearest scheduled stops around the
-configured point for upcoming trips, matches the board entries against the
-static timetable and converts the result into the same ``RtFeed`` model used
-by the GTFS-RT path.
+OpenBoards is DB InfraGO's realtime departure/arrival board API in the DB API
+Marketplace (free tier: 10 requests/s). This module turns station boards into
+the same :class:`~.models.RtFeed` used by the GTFS-RT path.
+
+Pipeline
+--------
+``plan_openboards_queries``
+    Reads upcoming trips from the point index. For each trip it resolves the
+    stop before the crossing (departure board) and the stop after the crossing
+    (arrival board) to EVA numbers via the OpenStation directory. Only these
+    two actual stops of the train are queried - a train passing the bridge
+    without stopping is still covered through its own neighbouring stops.
+    At most 60 stations are queried; if there are more, those covering the
+    most trains win.
+
+``OpenBoardsClient.async_fetch_boards``
+    POSTs ``/departures`` and/or ``/arrivals`` per station with a time window
+    around the current look-ahead, 0 via stops and max. 50 entries per product
+    class. Requests run with at most 5 concurrent calls. Authentication errors
+    (HTTP 401/403) abort immediately; single-station errors are skipped, and
+    an all-station failure raises :class:`OpenBoardsError`.
+
+``build_feed_from_boards``
+    Matches board entries to planned stop events by normalised line name and
+    scheduled time (tolerance ±4 minutes). The difference between ``time``
+    and ``timeSchedule`` becomes the delay. Cancellation handling is
+    conservative: only when both anchor stops are cancelled is the whole trip
+    marked cancelled; a single cancelled stop is treated as skipped and a
+    neutral helper update is added if necessary.
+
+``merge_feeds``
+    Hybrid merge: GTFS-RT is the base, OpenBoards overlays matched trips.
+    GTFS-RT trip cancellations are kept, OpenBoards cancellations of matched
+    trips win, and neutral OpenBoards helper updates never erase real
+    GTFS-RT delays. Per-trip source labels are preserved for entity attributes.
 """
 
 from __future__ import annotations

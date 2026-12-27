@@ -1,4 +1,11 @@
-"""Small, dependency-free geospatial helpers for RailRadar."""
+"""Small, dependency-free geospatial helpers for RailRadar.
+
+RailRadar works in WGS84 degrees but all corridor and distance checks are
+done in a local equirectangular approximation (metres east/north of a point),
+which is fast and accurate enough for shapes within a few hundred kilometres.
+Only functions that are exported for tests use full spherical haversine
+distances. Shape points are stored as ``(lat, lon, shape_dist_travelled_m)``.
+"""
 
 from __future__ import annotations
 

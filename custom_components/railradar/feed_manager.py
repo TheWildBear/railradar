@@ -1,4 +1,26 @@
-"""Download and manage static GTFS feeds and per-point SQLite indexes."""
+"""Download and manage static GTFS feeds, the OpenStation directory and indexes.
+
+Cache layout below ``config/railradar``
+---------------------------------------
+``fv_shapes.zip`` / ``rv_shapes.zip``
+    Germany-wide DELFI/gtfs.de timetable archives (with shapes.txt).
+``index_<entry_id>.sqlite``
+    Compact corridor index for one configured point (built in a temporary
+    file and atomically swapped in).
+``static_meta.json``
+    ETag and download metadata for the two timetable archives.
+``openstation_stations.json``
+    Compact OpenStation name → EVA directory used by the OpenBoards mode.
+
+Concurrency and failure guarantees
+----------------------------------
+* One global lock serialises downloads/index builds, so two points never parse
+  the large feeds at the same time.
+* A per-entry lock avoids duplicate work for the same point.
+* Downloads write to ``.part`` files and replace atomically.
+* If a refresh fails, an existing index or station directory is kept; partial
+  feed sets can never replace a working index.
+"""
 
 from __future__ import annotations
 

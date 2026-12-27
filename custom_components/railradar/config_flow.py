@@ -1,4 +1,18 @@
-"""Config, options and reconfigure flows for RailRadar."""
+"""Config, options and reconfigure flows for RailRadar.
+
+Design notes
+------------
+* The point is entered with plain text/number fields (name, latitude,
+  longitude, radius). The HA *location selector* was deliberately avoided:
+  it can render as an empty form in the mobile app. Defaults are Home
+  Assistant's home coordinates, so only the bridge values need typing.
+* Latitude/longitude use ``step="any"`` because colourless number boxes with a
+  fixed 0.001 step would quantise coordinates to ~110 m.
+* The options flow keeps an existing OpenBoards API key when the password
+  field is left blank; a separate boolean removes both credentials.
+* Validation is duplicated in :func:`validate_point` so it can be unit-tested
+  without the Home Assistant form machinery.
+"""
 
 from __future__ import annotations
 
