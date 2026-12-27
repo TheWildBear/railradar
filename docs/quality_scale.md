@@ -90,8 +90,9 @@ Die Suite unter `tests/` verwendet ausschließlich synthetische GTFS- und GTFS-R
 - Setup, alle Plattformen, Services, Diagnose, Reparaturhinweis, Entladen/Entfernen
 - Fehlerfälle (Echtzeit weg, Fahrplanaktualisierung fehlgeschlagen, leerer Korridor)
 - DB OpenBoards: Bahnhofsplanung, Linien-/Zeitabgleich, Ausfall-Erkennung, Authentifizierungsfehler, Teilausfälle, OpenStation-NeTEx-Parser (XML und gzip), automatischer Fallback auf GTFS-RT
+- Hybrid: Zusammenführen beider Feeds, Priorität pro Fahrt, Erhalt von GTFS-Gesamtausfahrten, 180-s-Lückenfüller-Intervall, Cache-Fallback, Quellen-Zähler und Ausfall-/Erholungsprotokollierung
 
-Aktueller Stand (27.12.2026): **83 Tests grün, 98 % Gesamtabdeckung**, jedes Modul über 95 % (niedrigstes: `openboards.py` mit 95 %; `gtfs_static.py` 97 %; `coordinator.py`/`feed_manager.py` 96 %; `config_flow.py`, `sensor.py`, `binary_sensor.py`, `event.py`, `diagnostics.py`, `const.py` 100 %). Reproduzierbar mit:
+Aktueller Stand (27.12.2026): **96 Tests grün, 98 % Gesamtabdeckung**, jedes Modul über 95 % (niedrigstes: `coordinator.py`, `feed_manager.py`, `openstation.py` mit 96 %; `gtfs_static.py` 97 %; `openboards.py` 99 %; `config_flow.py`, `sensor.py`, `binary_sensor.py`, `event.py`, `diagnostics.py`, `const.py` 100 %). Reproduzierbar mit:
 
 ```bash
 .venv/bin/pytest -q --cov=custom_components.railradar --cov-report=term-missing

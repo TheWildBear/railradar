@@ -71,6 +71,9 @@ def compute_passages(
                 continue
             planned = datetime.fromtimestamp(planned_epoch, tz=UTC)
             estimated = datetime.fromtimestamp(estimated_epoch, tz=UTC)
+            data_source = "schedule"
+            if realtime and rt_feed is not None:
+                data_source = rt_feed.sources.get(trip.trip_id, "gtfs-rt")
             passages.append(
                 Passage(
                     trip_key=trip.trip_key,
@@ -90,7 +93,7 @@ def compute_passages(
                     delay_seconds=int(delay),
                     cancelled=cancelled,
                     realtime=realtime and rt_feed is not None,
-                    data_source="gtfs-rt" if realtime and rt_feed is not None else "schedule",
+                    data_source=data_source,
                     trip=trip,
                 )
             )

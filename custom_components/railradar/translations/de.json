@@ -64,7 +64,8 @@
           "openboards_fallback": "Bei OpenBoards-Ausfall auf GTFS-RT zurückfallen",
           "openboards_client_id": "DB Client-ID",
           "openboards_api_key": "DB API-Key",
-          "clear_openboards_credentials": "Gespeicherte DB-Zugangsdaten löschen"
+          "clear_openboards_credentials": "Gespeicherte DB-Zugangsdaten löschen",
+          "gtfs_fill_interval_seconds": "GTFS-RT-Lückenfüller-Intervall"
         },
         "data_description": {
           "horizon_minutes": "Wie weit voraus nach kommenden Zügen gesucht wird (10–360 Minuten).",
@@ -75,11 +76,12 @@
           "update_interval_seconds": "Wie oft Echtzeitdaten und Positionen aktualisiert werden. Der freie DELFI-Feed ändert sich alle 10 Sekunden; 60 Sekunden sind ein guter Kompromiss.",
           "static_refresh_days": "Wie oft die großen Fahrplandateien (zusammen etwa 220 MB) geladen und indexiert werden. Kurzfristige Fahrplanausnahmen werden mit diesem Intervall nachgezogen.",
           "categories": "Nur Züge der ausgewählten Kategorien werden angezeigt.",
-          "live_mode": "auto: DB OpenBoards nutzen, wenn Zugangsdaten gespeichert sind, sonst den freien GTFS-RT-Feed. openboards: nur DB OpenBoards. gtfs_rt: immer den freien DELFI/GTFS-RT-Feed nutzen.",
+          "live_mode": "hybrid (empfohlen): OpenBoards als Hauptquelle plus GTFS-RT als Lückenfüller. auto: OpenBoards mit GTFS-RT-Fallback, aber nie beides parallel. openboards: nur DB OpenBoards. gtfs_rt: immer der freie DELFI/GTFS-RT-Feed.",
           "openboards_fallback": "Nur bei Modus auto: Wenn OpenBoards oder das Bahnhofsverzeichnis ausfällt, auf den freien GTFS-RT-Feed zurückfallen statt nur den Fahrplan zu zeigen.",
           "openboards_client_id": "Client-ID aus deiner Anwendung im DB API Marketplace (nicht der Key). Wird im Konfigurationseintrag gespeichert.",
           "openboards_api_key": "DB-Api-Key aus deiner Anwendung im DB API Marketplace. Leer lassen, um den gespeicherten Key zu behalten. Der Key wird im Konfigurationseintrag gespeichert und in der Diagnose geschwärzt. Voraussetzung: OpenBoards im DB API Marketplace abonnieren.",
-          "clear_openboards_credentials": "Löscht gespeicherten DB-API-Key und Client-ID. OpenBoards kann danach erst wieder nach Neueingabe genutzt werden."
+          "clear_openboards_credentials": "Löscht gespeicherten DB-API-Key und Client-ID. OpenBoards kann danach erst wieder nach Neueingabe genutzt werden.",
+          "gtfs_fill_interval_seconds": "Nur im Hybrid-Modus: wie oft der freie GTFS-RT-Feed als Lückenfüller geladen wird (60–600 s). OpenBoards läuft weiterhin im normalen Aktualisierungsintervall. Kleiner = aktuellere Lücken, mehr Datenvolumen."
         }
       }
     },
@@ -98,9 +100,10 @@
     },
     "live_mode": {
       "options": {
-        "auto": "Automatisch (OpenBoards, falls konfiguriert, sonst GTFS-RT)",
+        "auto": "Automatisch – OpenBoards mit Fallback, nie parallel",
         "openboards": "Nur DB OpenBoards",
-        "gtfs_rt": "DELFI / GTFS-RT (kostenlos, ohne Key)"
+        "gtfs_rt": "DELFI / GTFS-RT (kostenlos, ohne Key)",
+        "hybrid": "Hybrid – OpenBoards + GTFS-RT-Lückenfüller (empfohlen)"
       }
     }
   },

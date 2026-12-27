@@ -231,7 +231,7 @@ def test_build_feed_matches_and_interpolates(index_path) -> None:
     assert set(by_key) == {"rv:T_EXTRA", "rv:T_RE", "fv:T_ICE"}
     assert by_key["rv:T_RE"].delay_seconds == 100
     assert by_key["rv:T_RE"].realtime is True
-    assert by_key["rv:T_RE"].data_source == "gtfs-rt"
+    assert by_key["rv:T_RE"].data_source == "openboards"
     assert by_key["fv:T_ICE"].delay_seconds == 60
     assert by_key["rv:T_EXTRA"].delay_seconds == 100
     assert by_key["rv:T_EXTRA"].realtime is True
@@ -352,3 +352,142 @@ async def test_openboards_client_errors(index_path) -> None:
     # Non-dict entries are filtered out.
     data = await OpenBoardsClient(_Session(lambda url, kwargs: _Resp(200, {"departures": [{"a": 1}, "bad"]})), "k", "c")._async_request("departures", {})
     assert data == [{"a": 1}]
+
+
+def test_merge_feeds_hybrid_semantics(index_path, rt_feed) -> None:
+    """OpenBoards overlays matched trips; GTFS-RT remains base and gap filler."""
+    from custom_components.railradar.gtfs_rt import is_trip_cancelled
+    from custom_components.railradar.models import RtFeed, RtStopUpdate, RtTripUpdate
+    from custom_components.railradar.openboards import merge_feeds
+
+    plan = plan_openboards_queries(
+        index_path, NOW, 180, {"regional", "sbahn", "long_distance"}, _directory()
+    )
+    ob_feed = build_feed_from_boards(NOW, plan, _boards())
+
+    running = RtTripUpdate("T_CANCEL", None, None, None, 0, None, None, (RtStopUpdate(0, None, 60, 60, None, None, 0),))
+    neutral = RtTripUpdate(
+        "T_NEUTRAL",
+        None,
+        None,
+        None,
+        0,
+        None,
+        None,
+        (
+            RtStopUpdate(1, None, None, None, None, None, 1),
+            RtStopUpdate(2, None, None, None, None, None, 0),
+        ),
+    )
+    ob_trips = dict(ob_feed.trips)
+    ob_trips["T_CANCEL"] = running
+    ob_trips["T_NEUTRAL"] = neutral
+    ob_extended = RtFeed(ob_feed.timestamp, ob_trips, ob_feed.entity_count, dict(ob_feed.sources))
+
+    cancelled = RtTripUpdate("T_CANCEL", None, None, None, 3, None, None, ())
+    gap = RtTripUpdate("T_GAP", None, None, None, 0, None, None, (RtStopUpdate(0, None, 0, 0, None, None, 0),))
+    neutral_gtfs = RtTripUpdate(
+        "T_NEUTRAL",
+        None,
+        None,
+        None,
+        0,
+        None,
+        None,
+        (RtStopUpdate(2, None, None, 300, None, None, 0),),
+    )
+    gtfs = RtFeed(
+        timestamp=int(NOW.timestamp()),
+        trips={
+            "T_CANCEL": cancelled,
+            "T_GAP": gap,
+            "T_NEUTRAL": neutral_gtfs,
+            "T_RE": rt_feed.trips["T_RE"],
+        },
+        entity_count=6,
+        sources={"T_GAP": "gtfs-rt"},
+    )
+    merged = merge_feeds(NOW, ob_extended, gtfs)
+    assert merged is not None
+    # GTFS-only trip remains and is labelled gtfs-rt.
+    assert merged.trips["T_GAP"].stop_updates[0].arrival_delay == 0
+    assert merged.sources["T_GAP"] == "gtfs-rt"
+    # A GTFS-RT cancelled trip stays cancelled even if OpenBoards shows it running.
+    assert merged.trips["T_CANCEL"].schedule_relationship == 3
+    assert merged.sources["T_CANCEL"] == "gtfs-rt+openboards"
+    # RE1 is covered by both sources.
+    assert merged.sources["T_RE"] == "gtfs-rt+openboards"
+    assert {u.stop_sequence for u in merged.trips["T_RE"].stop_updates} == {1, 2}
+    # A neutral OpenBoards helper does not erase a real GTFS-RT delay.
+    neutral_updates = {u.stop_sequence: u for u in merged.trips["T_NEUTRAL"].stop_updates}
+    assert neutral_updates[1].schedule_relationship == 1
+    assert neutral_updates[2].departure_delay == 300
+    assert not is_trip_cancelled(merged.trips["T_NEUTRAL"])
+    # OpenBoards-only and GTFS-only edge cases.
+    assert merge_feeds(NOW, None, gtfs) is gtfs
+    assert merge_feeds(NOW, ob_feed, None) is ob_feed
+    assert merged.timestamp == int(NOW.timestamp())
+    naive = datetime(2026, 12, 27, 7, 10)
+    merged_naive = merge_feeds(naive, ob_extended, gtfs)
+    assert merged_naive is not None and merged_naive.timestamp == int(naive.replace(tzinfo=UTC).timestamp())
+
+
+def test_openboards_helper_edge_cases(index_path, rt_feed) -> None:
+    """Parsing helpers, empty plans and merge extras behave defensively."""
+    from custom_components.railradar.models import RtFeed, RtStopUpdate, RtTripUpdate
+    from custom_components.railradar.openboards import (
+        OpenBoardsPlan,
+        _board_line,
+        _parse_iso,
+        merge_feeds,
+    )
+
+    assert _parse_iso(None) is None
+    assert _parse_iso("") is None
+    assert _parse_iso("not-a-date") is None
+    assert _parse_iso("2026-12-27T08:00:00") is not None  # naive → Berlin
+    assert _board_line({"transport": {"journeyDescription": "RE 1"}}) == "RE 1"
+    assert _board_line({}) == ""
+
+    naive = datetime(2026, 12, 27, 7, 10)
+    plan = plan_openboards_queries(index_path, naive, 180, {"regional"}, _directory())
+    assert plan.stations
+    feed = build_feed_from_boards(naive, plan, _boards())
+    assert feed.timestamp == int(naive.replace(tzinfo=UTC).timestamp())
+
+    # Entries without usable timestamps are ignored.
+    boards = _boards()
+    boards["8000002"][0].append({"transport": {"line": {"name": "RE1"}}})
+    feed2 = build_feed_from_boards(NOW, plan, boards)
+    assert "T_RE" in feed2.trips
+
+    # A missing trip-anchor mapping skips only that trip.
+    broken_plan = OpenBoardsPlan(
+        stations=plan.stations,
+        trip_anchors={k: v for k, v in plan.trip_anchors.items() if k != "rv:T_RE"},
+        trip_ids=plan.trip_ids,
+    )
+    broken_feed = build_feed_from_boards(NOW, broken_plan, _boards())
+    assert "T_RE" not in broken_feed.trips
+
+    # Extras without stop_sequence and an OpenBoards-only cancellation.
+    ob_cancel = RtTripUpdate(
+        "T_OBCANCEL", None, None, None, 3, None, None,
+        (RtStopUpdate(None, None, None, None, None, None, 1),),
+    )
+    ob_extra = RtTripUpdate(
+        "T_OBCANCEL2", None, None, None, 0, None, None,
+        (RtStopUpdate(None, None, 30, 30, None, None, 0),),
+    )
+    running_gtfs = RtTripUpdate(
+        "T_OBCANCEL", None, None, None, 0, None, None,
+        (RtStopUpdate(0, None, 0, 0, None, None, 0), RtStopUpdate(None, None, 5, 5, None, None, 0)),
+    )
+    gtfs = RtFeed(int(NOW.timestamp()), {"T_OBCANCEL": running_gtfs}, 2)
+    ob = RtFeed(int(NOW.timestamp()), {"T_OBCANCEL": ob_cancel, "T_OBCANCEL2": ob_extra}, 2, {"T_OBCANCEL": "openboards", "T_OBCANCEL2": "openboards"})
+    merged = merge_feeds(NOW, ob, gtfs)
+    assert merged is not None
+    assert merged.trips["T_OBCANCEL"].schedule_relationship == 3
+    assert merged.trips["T_OBCANCEL"].stop_updates[0].stop_sequence is None
+    assert merged.trips["T_OBCANCEL2"].stop_updates[0].arrival_delay == 30
+    assert merged.sources["T_OBCANCEL2"] == "openboards"

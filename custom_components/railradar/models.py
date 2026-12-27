@@ -152,6 +152,9 @@ class RtFeed:
     timestamp: int | None
     trips: dict[str, RtTripUpdate]
     entity_count: int
+    # Optional per-trip source labels ("openboards", "gtfs-rt",
+    # "gtfs-rt+openboards"); an empty map means plain GTFS-RT.
+    sources: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,3 +264,6 @@ class PointData:
     rt_error: str | None
     updated_at: datetime
     rt_source: str = "gtfs-rt"
+    openboards_matched: int = 0
+    gtfs_fill_matched: int = 0
+    gtfs_fill_age_seconds: int | None = None

@@ -20,6 +20,7 @@ from custom_components.railradar.const import (
     CONF_APPROACHING_LEAD_MINUTES,
     CONF_CATEGORIES,
     CONF_CLEAR_OPENBOARDS,
+    CONF_GTFS_FILL_INTERVAL_SECONDS,
     CONF_HORIZON_MINUTES,
     CONF_LATITUDE,
     CONF_LIST_SIZE,
@@ -284,6 +285,8 @@ async def test_options_flow(hass: HomeAssistant, connection_ok, mock_setup_entry
             CONF_UPDATE_INTERVAL_SECONDS: 45.0,
             CONF_STATIC_REFRESH_DAYS: 3.0,
             CONF_CATEGORIES: ["regional", "sbahn"],
+            CONF_LIVE_MODE: "hybrid",
+            CONF_GTFS_FILL_INTERVAL_SECONDS: 120.0,
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -296,7 +299,8 @@ async def test_options_flow(hass: HomeAssistant, connection_ok, mock_setup_entry
         CONF_UPDATE_INTERVAL_SECONDS: 45,
         CONF_STATIC_REFRESH_DAYS: 3,
         CONF_CATEGORIES: ["regional", "sbahn"],
-        CONF_LIVE_MODE: "auto",
+        CONF_LIVE_MODE: "hybrid",
+        CONF_GTFS_FILL_INTERVAL_SECONDS: 120,
         CONF_OPENBOARDS_FALLBACK: True,
         CONF_OPENBOARDS_CLIENT_ID: "",
     }
@@ -326,6 +330,7 @@ async def test_options_openboards_credentials(hass: HomeAssistant, connection_ok
         CONF_CATEGORIES: ["regional", "sbahn", "long_distance"],
         CONF_LIVE_MODE: "openboards",
         CONF_OPENBOARDS_FALLBACK: False,
+        CONF_GTFS_FILL_INTERVAL_SECONDS: 180.0,
     }
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(

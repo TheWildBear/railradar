@@ -118,6 +118,9 @@ class RailRadarStatusSensor(RailRadarEntity, SensorEntity):
         return {
             "realtime_error": data.rt_error,
             "realtime_source": data.rt_source,
+            "openboards_matched": data.openboards_matched,
+            "gtfs_fill_matched": data.gtfs_fill_matched,
+            "gtfs_fill_age_seconds": data.gtfs_fill_age_seconds,
             "realtime_timestamp": data.rt_timestamp,
             "updated_at": data.updated_at.isoformat(),
             "static_feed_version": meta.feed_version,

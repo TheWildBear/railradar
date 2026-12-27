@@ -64,7 +64,8 @@
           "openboards_fallback": "Fall back to GTFS-RT if OpenBoards fails",
           "openboards_client_id": "DB Client ID",
           "openboards_api_key": "DB API key",
-          "clear_openboards_credentials": "Remove stored DB credentials"
+          "clear_openboards_credentials": "Remove stored DB credentials",
+          "gtfs_fill_interval_seconds": "GTFS-RT gap-fill interval"
         },
         "data_description": {
           "horizon_minutes": "How far ahead upcoming trains are searched (10–360 minutes).",
@@ -75,11 +76,12 @@
           "update_interval_seconds": "How often realtime data and positions are refreshed. The free DELFI feed changes every 10 seconds; 60 seconds is a good compromise.",
           "static_refresh_days": "How often the large static timetable files (about 220 MB) are downloaded and indexed. Short-term timetable exceptions are refreshed with this interval.",
           "categories": "Only trains from the selected categories are shown.",
-          "live_mode": "auto: use DB OpenBoards when credentials are stored, otherwise the free GTFS-RT feed. openboards: only DB OpenBoards. gtfs_rt: always use the free DELFI/GTFS-RT feed.",
+          "live_mode": "hybrid (recommended): OpenBoards as primary source plus GTFS-RT as gap filler. auto: OpenBoards with GTFS-RT fallback, but never both in parallel. openboards: only DB OpenBoards. gtfs_rt: always the free DELFI/GTFS-RT feed.",
           "openboards_fallback": "Only for mode auto: if OpenBoards or the station directory fails, use the free GTFS-RT feed instead of showing schedule data only.",
           "openboards_client_id": "Client ID from your DB API Marketplace application (not the key). Stored in the config entry.",
           "openboards_api_key": "DB-Api-Key from your DB API Marketplace application. Leave blank to keep the stored key. The key is stored in the config entry and redacted in diagnostics. Prerequisite: subscribe to OpenBoards in the DB API Marketplace.",
-          "clear_openboards_credentials": "Removes both the stored DB API key and Client ID. OpenBoards can then no longer be used until new credentials are entered."
+          "clear_openboards_credentials": "Removes both the stored DB API key and Client ID. OpenBoards can then no longer be used until new credentials are entered.",
+          "gtfs_fill_interval_seconds": "Only in hybrid mode: how often the free GTFS-RT feed is loaded as a gap filler (60–600 s). OpenBoards still runs at the normal update interval. Lower = fresher gaps, more data volume."
         }
       }
     },
@@ -98,9 +100,10 @@
     },
     "live_mode": {
       "options": {
-        "auto": "Automatic (OpenBoards if configured, otherwise GTFS-RT)",
+        "auto": "Automatic – OpenBoards with fallback, never parallel",
         "openboards": "DB OpenBoards only",
-        "gtfs_rt": "DELFI / GTFS-RT (free, no key)"
+        "gtfs_rt": "DELFI / GTFS-RT (free, no key)",
+        "hybrid": "Hybrid – OpenBoards + GTFS-RT gap filler (recommended)"
       }
     }
   },

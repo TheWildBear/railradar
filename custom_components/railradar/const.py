@@ -7,7 +7,7 @@ from typing import Final
 
 DOMAIN: Final = "railradar"
 NAME: Final = "RailRadar"
-VERSION: Final = "0.2.0"
+VERSION: Final = "0.3.0"
 
 # Data sources (all public, no API key required).
 GTFS_FEEDS: Final = {
@@ -35,13 +35,23 @@ CONF_LIVE_MODE: Final = "live_mode"
 CONF_OPENBOARDS_API_KEY: Final = "openboards_api_key"
 CONF_OPENBOARDS_CLIENT_ID: Final = "openboards_client_id"
 CONF_OPENBOARDS_FALLBACK: Final = "openboards_fallback"
+CONF_GTFS_FILL_INTERVAL_SECONDS: Final = "gtfs_fill_interval_seconds"
 CONF_CLEAR_OPENBOARDS: Final = "clear_openboards_credentials"
+LIVE_MODE_HYBRID: Final = "hybrid"
 LIVE_MODE_AUTO: Final = "auto"
 LIVE_MODE_OPENBOARDS: Final = "openboards"
 LIVE_MODE_GTFS_RT: Final = "gtfs_rt"
-ALL_LIVE_MODES: Final = (LIVE_MODE_AUTO, LIVE_MODE_OPENBOARDS, LIVE_MODE_GTFS_RT)
-DEFAULT_LIVE_MODE: Final = LIVE_MODE_AUTO
+ALL_LIVE_MODES: Final = (
+    LIVE_MODE_HYBRID,
+    LIVE_MODE_AUTO,
+    LIVE_MODE_OPENBOARDS,
+    LIVE_MODE_GTFS_RT,
+)
+DEFAULT_LIVE_MODE: Final = LIVE_MODE_HYBRID
 DEFAULT_OPENBOARDS_FALLBACK: Final = True
+DEFAULT_GTFS_FILL_INTERVAL_SECONDS: Final = 180
+MIN_GTFS_FILL_INTERVAL_SECONDS: Final = 60
+MAX_GTFS_FILL_INTERVAL_SECONDS: Final = 600
 
 # Configuration keys stored in ConfigEntry.data.
 CONF_NAME: Final = "name"

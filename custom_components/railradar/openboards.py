@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 import aiohttp
 
 from .const import OPENBOARDS_BASE_URL, VERSION
+from .gtfs_rt import is_trip_cancelled
 from .gtfs_static import load_calendar, load_trips_for_services
 from .models import RtFeed, RtStopUpdate, RtTripUpdate
 from .openstation import StationDirectory
@@ -335,7 +336,99 @@ def build_feed_from_boards(
             stop_updates=tuple(rt_updates),
         )
         entity_count += len(rt_updates)
-    return RtFeed(timestamp=int(now_epoch), trips=trips, entity_count=entity_count)
+    return RtFeed(
+        timestamp=int(now_epoch),
+        trips=trips,
+        entity_count=entity_count,
+        sources={refresh.trip_id: "openboards" for refresh in trips.values()},
+    )
+
+
+def merge_feeds(
+    now: datetime,
+    openboards_feed: RtFeed | None,
+    gtfs_feed: RtFeed | None,
+) -> RtFeed | None:
+    """Merge OpenBoards and GTFS-RT: OpenBoards wins for matched trips.
+
+    GTFS-RT remains the base for every trip it knows (including cancellations
+    which OpenBoards did not report) and fills all trips OpenBoards could not
+    match. If only one feed is available it is returned unchanged.
+    """
+    if openboards_feed is None:
+        return gtfs_feed
+    if gtfs_feed is None:
+        return openboards_feed
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    timestamp = int(now.timestamp())
+    merged: dict[str, RtTripUpdate] = dict(gtfs_feed.trips)
+    sources: dict[str, str] = {
+        trip_id: gtfs_feed.sources.get(trip_id, "gtfs-rt")
+        for trip_id in gtfs_feed.trips
+    }
+    for raw_trip_id, ob_trip in openboards_feed.trips.items():
+        gtfs_trip = gtfs_feed.trips.get(raw_trip_id)
+        if gtfs_trip is None:
+            merged[raw_trip_id] = ob_trip
+            sources[raw_trip_id] = "openboards"
+            continue
+        sources[raw_trip_id] = "gtfs-rt+openboards"
+        if gtfs_trip.schedule_relationship == TRIP_CANCELED:
+            # A GTFS-RT trip cancellation is a strong signal; keep it.
+            continue
+        by_seq: dict[int, RtStopUpdate] = {}
+        extras: list[RtStopUpdate] = []
+        for update in gtfs_trip.stop_updates:
+            if update.stop_sequence is None:
+                extras.append(update)
+            else:
+                by_seq[update.stop_sequence] = update
+        for update in ob_trip.stop_updates:
+            if update.stop_sequence is None:
+                extras.append(update)
+                continue
+            has_delay = (
+                update.arrival_delay is not None or update.departure_delay is not None
+            )
+            # OpenBoards sometimes adds a neutral helper update for the other
+            # anchor when only one stop was cancelled. Do not let such a helper
+            # erase a real GTFS-RT delay for that stop.
+            if (
+                update.schedule_relationship == STOP_SCHEDULED
+                and not has_delay
+                and update.stop_sequence in by_seq
+            ):
+                continue
+            by_seq[update.stop_sequence] = update
+        if ob_trip.schedule_relationship == TRIP_CANCELED or is_trip_cancelled(ob_trip):
+            schedule_relationship = TRIP_CANCELED
+            stop_updates = ob_trip.stop_updates
+        else:
+            schedule_relationship = 0
+            stop_updates = tuple(
+                sorted(by_seq.values(), key=lambda u: u.stop_sequence or -1)
+            ) + tuple(extras)
+        merged[raw_trip_id] = RtTripUpdate(
+            trip_id=raw_trip_id,
+            route_id=gtfs_trip.route_id or ob_trip.route_id,
+            start_date=gtfs_trip.start_date or ob_trip.start_date,
+            start_time=gtfs_trip.start_time or ob_trip.start_time,
+            schedule_relationship=schedule_relationship,
+            trip_delay=(
+                ob_trip.trip_delay
+                if ob_trip.trip_delay is not None
+                else gtfs_trip.trip_delay
+            ),
+            timestamp=max(gtfs_trip.timestamp or 0, ob_trip.timestamp or 0) or timestamp,
+            stop_updates=stop_updates,
+        )
+    return RtFeed(
+        timestamp=timestamp,
+        trips=merged,
+        entity_count=gtfs_feed.entity_count + openboards_feed.entity_count,
+        sources=sources,
+    )
 
 
 class OpenBoardsClient:

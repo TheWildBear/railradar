@@ -46,6 +46,9 @@ async def async_get_config_entry_diagnostics(
         "realtime_timestamp": data.rt_timestamp,
         "realtime_error": data.rt_error,
         "realtime_source": data.rt_source,
+        "openboards_matched": data.openboards_matched,
+        "gtfs_fill_matched": data.gtfs_fill_matched,
+        "gtfs_fill_age_seconds": data.gtfs_fill_age_seconds,
         "upcoming_count": len(data.upcoming),
         "map_train_count": len(data.map_trains),
         "index": {

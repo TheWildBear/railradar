@@ -34,6 +34,7 @@ from .const import (
     CONF_APPROACHING_LEAD_MINUTES,
     CONF_CATEGORIES,
     CONF_CLEAR_OPENBOARDS,
+    CONF_GTFS_FILL_INTERVAL_SECONDS,
     CONF_HORIZON_MINUTES,
     CONF_LATITUDE,
     CONF_LIST_SIZE,
@@ -51,6 +52,7 @@ from .const import (
     CONF_UPDATE_INTERVAL_SECONDS,
     DEFAULT_APPROACHING_LEAD_MINUTES,
     DEFAULT_CATEGORIES,
+    DEFAULT_GTFS_FILL_INTERVAL_SECONDS,
     DEFAULT_HORIZON_MINUTES,
     DEFAULT_LIST_SIZE,
     DEFAULT_LIVE_MODE,
@@ -64,6 +66,7 @@ from .const import (
     GTFS_FEEDS,
     GTFS_REALTIME_URL,
     MAX_APPROACHING_LEAD_MINUTES,
+    MAX_GTFS_FILL_INTERVAL_SECONDS,
     MAX_HORIZON_MINUTES,
     MAX_LIST_SIZE,
     MAX_MAP_RADIUS_KM,
@@ -72,6 +75,7 @@ from .const import (
     MAX_STATIC_REFRESH_DAYS,
     MAX_UPDATE_INTERVAL_SECONDS,
     MIN_APPROACHING_LEAD_MINUTES,
+    MIN_GTFS_FILL_INTERVAL_SECONDS,
     MIN_HORIZON_MINUTES,
     MIN_LIST_SIZE,
     MIN_MAP_RADIUS_KM,
@@ -258,6 +262,20 @@ def _options_schema(current: dict[str, Any]) -> vol.Schema:
                 )
             ),
             vol.Required(
+                CONF_GTFS_FILL_INTERVAL_SECONDS,
+                default=int(
+                    current.get(
+                        CONF_GTFS_FILL_INTERVAL_SECONDS,
+                        DEFAULT_GTFS_FILL_INTERVAL_SECONDS,
+                    )
+                ),
+            ): _number_selector(
+                MIN_GTFS_FILL_INTERVAL_SECONDS,
+                MAX_GTFS_FILL_INTERVAL_SECONDS,
+                30,
+                "s",
+            ),
+            vol.Required(
                 CONF_OPENBOARDS_FALLBACK,
                 default=bool(
                     current.get(
@@ -287,6 +305,7 @@ def _normalize_options(user_input: dict[str, Any]) -> dict[str, Any]:
         CONF_MAX_MAP_TRAINS,
         CONF_UPDATE_INTERVAL_SECONDS,
         CONF_STATIC_REFRESH_DAYS,
+        CONF_GTFS_FILL_INTERVAL_SECONDS,
     ):
         result[key] = int(result[key])
     result[CONF_MAP_RADIUS_KM] = float(result[CONF_MAP_RADIUS_KM])
