@@ -16,6 +16,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -29,16 +30,22 @@ from homeassistant.helpers.selector import (
 
 from .const import (
     ALL_CATEGORY_GROUPS,
+    ALL_LIVE_MODES,
     CONF_APPROACHING_LEAD_MINUTES,
     CONF_CATEGORIES,
+    CONF_CLEAR_OPENBOARDS,
     CONF_HORIZON_MINUTES,
     CONF_LATITUDE,
     CONF_LIST_SIZE,
+    CONF_LIVE_MODE,
     CONF_LOCATION,
     CONF_LONGITUDE,
     CONF_MAP_RADIUS_KM,
     CONF_MAX_MAP_TRAINS,
     CONF_NAME,
+    CONF_OPENBOARDS_API_KEY,
+    CONF_OPENBOARDS_CLIENT_ID,
+    CONF_OPENBOARDS_FALLBACK,
     CONF_RADIUS,
     CONF_STATIC_REFRESH_DAYS,
     CONF_UPDATE_INTERVAL_SECONDS,
@@ -46,8 +53,10 @@ from .const import (
     DEFAULT_CATEGORIES,
     DEFAULT_HORIZON_MINUTES,
     DEFAULT_LIST_SIZE,
+    DEFAULT_LIVE_MODE,
     DEFAULT_MAP_RADIUS_KM,
     DEFAULT_MAX_MAP_TRAINS,
+    DEFAULT_OPENBOARDS_FALLBACK,
     DEFAULT_RADIUS_M,
     DEFAULT_STATIC_REFRESH_DAYS,
     DEFAULT_UPDATE_INTERVAL_SECONDS,
@@ -238,6 +247,32 @@ def _options_schema(current: dict[str, Any]) -> vol.Schema:
                     current.get(CONF_CATEGORIES, DEFAULT_CATEGORIES)
                 ),
             ): _categories_selector(),
+            vol.Required(
+                CONF_LIVE_MODE,
+                default=str(current.get(CONF_LIVE_MODE, DEFAULT_LIVE_MODE)),
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(ALL_LIVE_MODES),
+                    mode=SelectSelectorMode.DROPDOWN,
+                    translation_key="live_mode",
+                )
+            ),
+            vol.Required(
+                CONF_OPENBOARDS_FALLBACK,
+                default=bool(
+                    current.get(
+                        CONF_OPENBOARDS_FALLBACK, DEFAULT_OPENBOARDS_FALLBACK
+                    )
+                ),
+            ): BooleanSelector(),
+            vol.Optional(
+                CONF_OPENBOARDS_CLIENT_ID,
+                default=str(current.get(CONF_OPENBOARDS_CLIENT_ID) or ""),
+            ): TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT)),
+            vol.Optional(CONF_OPENBOARDS_API_KEY): TextSelector(
+                TextSelectorConfig(type=TextSelectorType.PASSWORD)
+            ),
+            vol.Optional(CONF_CLEAR_OPENBOARDS, default=False): BooleanSelector(),
         }
     )
 
@@ -256,6 +291,13 @@ def _normalize_options(user_input: dict[str, Any]) -> dict[str, Any]:
         result[key] = int(result[key])
     result[CONF_MAP_RADIUS_KM] = float(result[CONF_MAP_RADIUS_KM])
     result[CONF_CATEGORIES] = list(result.get(CONF_CATEGORIES, DEFAULT_CATEGORIES))
+    live_mode = str(result.get(CONF_LIVE_MODE, DEFAULT_LIVE_MODE))
+    if live_mode not in ALL_LIVE_MODES:
+        live_mode = DEFAULT_LIVE_MODE
+    result[CONF_LIVE_MODE] = live_mode
+    result[CONF_OPENBOARDS_FALLBACK] = bool(
+        result.get(CONF_OPENBOARDS_FALLBACK, DEFAULT_OPENBOARDS_FALLBACK)
+    )
     return result
 
 
@@ -442,7 +484,25 @@ class RailRadarOptionsFlow(OptionsFlow):
             **entry.options,
         }
         if user_input is not None:
-            return self.async_create_entry(data=_normalize_options(user_input))
+            data = _normalize_options(user_input)
+            clear = bool(data.pop(CONF_CLEAR_OPENBOARDS, False))
+            new_api_key = str(data.pop(CONF_OPENBOARDS_API_KEY, "") or "").strip()
+            old_api_key = str(entry.options.get(CONF_OPENBOARDS_API_KEY) or "")
+            if clear:
+                data.pop(CONF_OPENBOARDS_CLIENT_ID, None)
+                data.pop(CONF_OPENBOARDS_API_KEY, None)
+            else:
+                data[CONF_OPENBOARDS_CLIENT_ID] = str(
+                    data.get(CONF_OPENBOARDS_CLIENT_ID, "") or ""
+                ).strip()
+                if new_api_key:
+                    data[CONF_OPENBOARDS_API_KEY] = new_api_key
+                elif old_api_key:
+                    # A blank password field keeps the stored key.
+                    data[CONF_OPENBOARDS_API_KEY] = old_api_key
+                else:
+                    data.pop(CONF_OPENBOARDS_API_KEY, None)
+            return self.async_create_entry(data=data)
         return self.async_show_form(
             step_id="init",
             data_schema=_options_schema(current),

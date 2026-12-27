@@ -20,7 +20,7 @@ RailRadar ist eine Home-Assistant-Custom-Integration, die zeigt, welche Züge in
 | Güterzüge | ❌ Backlog – keine öffentliche Datenquelle; spätere lokale Erkennung am Punkt denkbar |
 | Tram | ❌ optionaler Backlog (eigener, sehr großer ÖPNV-Datensatz nötig) |
 | U-Bahn | ❌ nicht vorgesehen |
-| DB OpenBoards als sparsamere Echtzeitquelle | ⏳ vorbereitet, noch nicht implementiert (API-Zugang und Rückmeldung nötig) |
+| DB OpenBoards als sparsamere Echtzeitquelle | ✅ optional mit kostenlosem DB-API-Marketplace-Zugang (API-Key + Client-ID); Fallback auf GTFS-RT |
 
 ## Datenquellen und Lizenz
 
@@ -28,7 +28,9 @@ RailRadar ist eine Home-Assistant-Custom-Integration, die zeigt, welche Züge in
 |---|---|---|
 | Fahrplan + Streckengeometrie | [gtfs.de](https://gtfs.de/de/feeds/) – Schienenfernverkehr und Schienenregionalverkehr mit `shapes.txt`, bereitgestellt von DELFI e. V. | CC BY 4.0 |
 | Streckengeometrie (`shapes.txt`) | OpenStreetMap-Mitwirkende, aufbereitet von gtfs.de | ODbL 1.0 |
-| Echtzeit | [gtfs.de GTFS-RT](https://gtfs.de/de/realtime/) (`realtime-free.pb`) | CC BY-SA 4.0 |
+| Echtzeit (Standard/Fallback) | [gtfs.de GTFS-RT](https://gtfs.de/de/realtime/) (`realtime-free.pb`) | CC BY-SA 4.0 |
+| Echtzeit (optional) | DB OpenBoards der DB InfraGO über den DB API Marketplace (Free-Tarif, 10 Anfragen/s) | DB-API-Marketplace-Nutzungsbedingungen |
+| Bahnhofsverzeichnis für OpenBoards | [OpenStation NeTEx](https://bahnhof.de/daten/netex) der DB InfraGO | CC0 |
 
 Die Integrationsdokumentation und die Diagnose enthalten die Namensnennung. Bei einer Veröffentlichung eigener Auswertungen bitte DELFI, gtfs.de und OpenStreetMap nennen.
 
@@ -62,6 +64,22 @@ Voraussetzung: Das Projekt muss in einem Git-Repository liegen, das HACS erreich
    - Echtzeit-Aktualisierungsintervall (30–300 s, Standard 60)
    - Fahrplan-Aktualisierung (1–14 Tage, Standard 7)
    - Zugkategorien: Fernverkehr, Regionalverkehr, S-Bahn, Sonstige
+   - Live-Datenquelle: `Automatisch` (OpenBoards, falls Zugangsdaten gespeichert sind, sonst GTFS-RT), `Nur DB OpenBoards` oder `DELFI / GTFS-RT`
+   - DB Client-ID und DB API-Key (nur für OpenBoards)
+   - Fallback auf GTFS-RT bei OpenBoards-Ausfall (nur im Modus `Automatisch`)
+   - Gespeicherte DB-Zugangsdaten löschen
+
+### DB OpenBoards aktivieren
+
+1. Im [DB API Marketplace](https://developers.deutschebahn.com/) mit DB-Kundenkonto anmelden, eine Anwendung anlegen und das Produkt **OpenBoards** mit dem **Free-Tarif** abonnieren.
+2. **Client-ID** und **DB-Api-Key** aus der Anwendung notieren.
+3. In Home Assistant: **Einstellungen → Geräte & Dienste → RailRadar → Konfigurieren**.
+4. Live-Datenquelle `Nur DB OpenBoards` (oder `Automatisch`) wählen, Client-ID und API-Key eintragen, speichern.
+5. Beim ersten Abruf lädt RailRadar einmalig das OpenStation-Bahnhofsverzeichnis (ca. 19 MB gzip, monatlich aktualisiert) und legt es kompakt unter `config/railradar/openstation_stations.json` ab.
+
+Die Zugangsdaten liegen im Konfigurationseintrag (`.storage/core.config_entries`), das API-Key-Feld ist ein Passwortfeld, und die Diagnose gibt den Key nur als `**REDACTED**` aus. Ein leeres API-Key-Feld beim Speichern behält den bisherigen Key; zum Entfernen beider Zugangsdaten dient der Schalter „Gespeicherte DB-Zugangsdaten löschen“. Die App nutzt den Schlüssel nur für `apis.deutschebahn.com` (OpenBoards); `bahnhof.de` (OpenStation) benötigt keinen Schlüssel.
+
+**Wie OpenBoards angefragt wird:** RailRadar ermittelt aus dem Fahrplan die nächstgelegenen Halte vor und nach der Brücke der kommenden Züge, löst deren Namen über das OpenStation-Verzeichnis zu EVA-Nummern auf und fragt nur für diese Bahnhöfe Abfahrts- bzw. Ankunftstafeln ab (höchstens 60 Bahnhöfe, 5 parallele Anfragen). Die Tafeleinträge werden über Linienname und Planzeit (±4 Minuten) den Fahrten zugeordnet. Das ist deutlich sparsamer als der deutschlandweite GTFS-RT-Feed.
 
 Über **Konfigurieren → Neu konfigurieren** lassen sich Name, Koordinaten und Radius ändern. Bei geändertem Punkt oder Radius wird der Index neu aufgebaut.
 
@@ -212,7 +230,8 @@ Die Position ist daher eine Interpolation entlang der richtigen Strecke – an B
 - **Fahrplanaktualität:** Kurzfristige Fahrplanänderungen werden erst mit der nächsten Fahrplan-Aktualisierung (Standard 7 Tage) übernommen. Der Vorschauzeitraum des Feeds beträgt 30 Tage.
 - **Kartenmarker:** Nur Züge, die den Punkt in den nächsten Minuten passieren und sich im Kartenradius befinden. Es werden nicht alle Züge Deutschlands gleichzeitig angezeigt.
 - **Interpolation:** Bei Umleitungen, Ersatzverkehren oder fehlerhaften Shapes kann die Position oder Vorbeifahrtzeit abweichen. Ausfälle werden nur erkannt, wenn der GTFS-RT-Feed sie meldet.
-- **DB OpenBoards:** Der kostenlose Tarif (10 Anfragen/s) ist bestätigt, aber die Anbindung ist noch nicht implementiert. Dafür werden Zugangsdaten und die Prüfung der tatsächlichen Antwortstruktur benötigt. Bis dahin läuft der freie DELFI/GTFS-RT-Feed.
+- **DB OpenBoards:** Die Anbindung ist implementiert, konnte aber noch nicht mit echten Zugangsdaten getestet werden, weil der DB API Marketplace zum Entwicklungszeitpunkt im Wartungsmodus war. Die Zuordnung nutzt Linienname + Planzeit an den Nachbarhalten; Abweichungen (z. B. umbenannte Linien oder Ersatzverkehre) können dazu führen, dass ein Zug ohne Echtzeitdaten bleibt. Halte ohne EVA-Zuordnung im OpenStation-Verzeichnis (z. B. manche S-Bahn-Endpunkte mit abweichendem Namen) werden nicht abgefragt. Im Zweifel den Modus `Automatisch` mit Fallback auf GTFS-RT verwenden.
+- **DB-OpenBoards-Kontingent:** Free-Tarif mit 10 Anfragen/s; bei sehr dicht befahrenen Punkten mit vielen Anschlussbahnhöfen kann eine Aktualisierung mehrere Sekunden dauern (maximal 60 Bahnhöfe, 5 parallel).
 
 ## Deinstallation
 
@@ -247,7 +266,7 @@ python3 -m venv .venv
 .venv/bin/ruff check custom_components tests scripts
 ```
 
-Aktueller Stand: 67 Tests, 98 % Abdeckung, mypy strict und ruff ohne Befunde. Die Tests verwenden synthetische GTFS- und GTFS-RT-Dateien (kein Netzwerk nötig). Manueller Test mit echten Daten:
+Aktueller Stand: 83 Tests, 98 % Abdeckung, mypy strict und ruff ohne Befunde. Die Tests verwenden synthetische GTFS-, GTFS-RT-, OpenBoards- und OpenStation-Daten (kein Netzwerk nötig). Manueller Test mit echten Daten:
 
 ```bash
 python scripts/live_probe.py --lat 48.1416 --lon 11.5360 --radius 150
@@ -259,6 +278,8 @@ python scripts/live_probe.py --lat 48.1416 --lon 11.5360 --radius 150
 custom_components/railradar/   Integration
   gtfs_static.py               Fahrplan-Download-Index (SQLite)
   gtfs_rt.py                   GTFS-RT-Parsing und Verspätungsinterpolation
+  openboards.py                DB-OpenBoards-Client, Bahnhofsplanung, Abgleich
+  openstation.py               OpenStation-NeTEx-Parser und Bahnhofsverzeichnis
   passages.py                  Vorbeifahrten und Kartenpositionen
   coordinator.py               DataUpdateCoordinator
   feed_manager.py              ZIP-Download, ETag, Indexverwaltung

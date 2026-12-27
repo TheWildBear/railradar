@@ -260,3 +260,4 @@ class PointData:
     rt_timestamp: int | None
     rt_error: str | None
     updated_at: datetime
+    rt_source: str = "gtfs-rt"

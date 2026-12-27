@@ -25,7 +25,7 @@ Legende: ✅ umgesetzt · ➖ nicht anwendbar (begründet) · ⏳ offen
 | `entity-unique-id` | ✅ | Alle Entitäten setzen `unique_id` aus Entry-ID und stabilem Schlüssel (Fahrt + Servicedatum bei Markern). |
 | `has-entity-name` | ✅ | Statische Entitäten: `_attr_has_entity_name = True`; GeoLocation-Marker tragen ihren Zugnamen (dynamische externe Ereignisse). |
 | `runtime-data` | ✅ | Coordinator liegt in `entry.runtime_data`; gemeinsamer FeedManager in `hass.data[DOMAIN]`. |
-| `test-before-configure` | ✅ | Config Flow prüft per HEAD, ob Fahrplan-ZIP und Echtzeitfeed erreichbar sind. |
+| `test-before-configure` | ✅ | Config Flow prüft per HEAD, ob Fahrplan-ZIP und Echtzeitfeed erreichbar sind; DB-Zugangsdaten werden optional in den Optionen hinterlegt. |
 | `test-before-setup` | ✅ | `async_initial_setup` lädt/indiziert den Fahrplan und wirft bei Fehlern `ConfigEntryNotReady`. |
 | `unique-config-entry` | ✅ | Unique ID aus Koordinate (4 Nachkommastellen); Duplikate werden abgefangen, auch bei Reconfigure. |
 
@@ -41,7 +41,7 @@ Legende: ✅ umgesetzt · ➖ nicht anwendbar (begründet) · ⏳ offen
 | `integration-owner` | ✅ (Custom) | `codeowners` im Manifest; für eine Core-Einreichung muss ein GitHub-Maintainer eingetragen werden. |
 | `log-when-unavailable` | ✅ | Echtzeitausfall einmal als Warning, Wiederkehr einmal als Info; fehlgeschlagene Fahrplanaktualisierung nutzt den alten Index und loggt einmal. |
 | `parallel-updates` | ✅ | `PARALLEL_UPDATES = 0` in allen Plattformen (zentraler Coordinator). |
-| `reauthentication-flow` | ➖ | Keine Zugangsdaten oder Authentifizierung; entfällt. Bei späterem DB-OpenBoards-Modus wird ein Reauth-Flow ergänzt. |
+| `reauthentication-flow` | ➖ | Kein Benutzerkonto-Login; der optionale OpenBoards-Key wird in den Optionen geändert. Bei abgelehnten Zugangsdaten greift im Modus `Automatisch` der GTFS-RT-Fallback, sonst ein klarer Fehlerhinweis mit `schedule_only`. |
 | `test-coverage` | ✅ | Siehe Abschnitt „Testabdeckung“ unten. |
 
 ## Gold (21)
@@ -57,7 +57,7 @@ Legende: ✅ umgesetzt · ➖ nicht anwendbar (begründet) · ⏳ offen
 | `docs-known-limitations` | ✅ | README „Bekannte Grenzen“. |
 | `docs-supported-devices` | ➖ | Kein Gerät; stattdessen listet die README Datenquellen und den abgedeckten Zugumfang. |
 | `docs-supported-functions` | ✅ | README „Entitäten“, „Karte und Dashboard“, „Aktionen“. |
-| `docs-troubleshooting` | ✅ | README „Fehlerbehebung“. |
+| `docs-troubleshooting` | ✅ | README „Fehlerbehebung“ und Abschnitt „DB OpenBoards aktivieren“. |
 | `docs-use-cases` | ✅ | README „Automationen“, „Karte und Dashboard“. |
 | `dynamic-devices` | ➖ | Geräte werden nur durch den Nutzer angelegt/entfernt; dynamisch sind ausschließlich GeoLocation-Entitäten. |
 | `entity-category` | ✅ | Datenstatus-Sensor ist `EntityCategory.DIAGNOSTIC`. |
@@ -89,14 +89,15 @@ Die Suite unter `tests/` verwendet ausschließlich synthetische GTFS- und GTFS-R
 - Config Flow, Options Flow, Reconfigure
 - Setup, alle Plattformen, Services, Diagnose, Reparaturhinweis, Entladen/Entfernen
 - Fehlerfälle (Echtzeit weg, Fahrplanaktualisierung fehlgeschlagen, leerer Korridor)
+- DB OpenBoards: Bahnhofsplanung, Linien-/Zeitabgleich, Ausfall-Erkennung, Authentifizierungsfehler, Teilausfälle, OpenStation-NeTEx-Parser (XML und gzip), automatischer Fallback auf GTFS-RT
 
-Aktueller Stand (27.12.2026): **67 Tests grün, 98 % Gesamtabdeckung**, jedes Modul über 95 % (niedrigstes: `gtfs_static.py` mit 97 %; `gtfs_rt.py` 99 %; `config_flow.py`, `sensor.py`, `binary_sensor.py`, `event.py`, `diagnostics.py` 100 %). Reproduzierbar mit:
+Aktueller Stand (27.12.2026): **83 Tests grün, 98 % Gesamtabdeckung**, jedes Modul über 95 % (niedrigstes: `openboards.py` mit 95 %; `gtfs_static.py` 97 %; `coordinator.py`/`feed_manager.py` 96 %; `config_flow.py`, `sensor.py`, `binary_sensor.py`, `event.py`, `diagnostics.py`, `const.py` 100 %). Reproduzierbar mit:
 
 ```bash
 .venv/bin/pytest -q --cov=custom_components.railradar --cov-report=term-missing
 ```
 
-Zusätzlich: `ruff check` und `mypy` (strict) ohne Befunde; Live-Test auf Home Assistant 2026.12.3 mit echtem Punkt (Hackerbrücke München): 7.494 indizierte Fahrten, 220 kommende Züge im 120-Minuten-Fenster, 30 Kartenmarker, Echtzeitverspätungen und Event-Auslösung geprüft.
+Zusätzlich: `ruff check` und `mypy` (strict) ohne Befunde; Live-Test auf Home Assistant 2026.12.3 mit echtem Punkt (Hackerbrücke München): 7.494 indizierte Fahrten, 220 kommende Züge im 120-Minuten-Fenster, 30 Kartenmarker, Echtzeitverspätungen und Event-Auslösung geprüft. Der OpenStation-Parser wurde gegen den echten, 297 MB großen NeTEx-Datensatz getestet (5.654 Bahnhöfe); der OpenBoards-Liveabruf selbst ist wegen des Wartungsmodus des DB API Marketplace und fehlender Zugangsdaten nur gegen synthetische, aus der offiziellen OpenAPI-Spezifikation abgeleitete Antworten getestet.
 
 ## Weg zu einem offiziellen Tier
 

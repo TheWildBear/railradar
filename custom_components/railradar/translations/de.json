@@ -50,7 +50,7 @@
     "step": {
       "init": {
         "title": "RailRadar-Optionen",
-        "description": "Listenlänge, Kartendarstellung, Aktualisierungsintervall und Datenabruf einstellen. Version {version}.",
+        "description": "Listenlänge, Kartendarstellung, Aktualisierungsintervall und Live-Datenquelle einstellen. Version {version}.",
         "data": {
           "horizon_minutes": "Vorschauzeitraum",
           "list_size": "Züge in der Liste",
@@ -59,7 +59,12 @@
           "max_map_trains": "Maximale Züge auf der Karte",
           "update_interval_seconds": "Echtzeit-Aktualisierungsintervall",
           "static_refresh_days": "Fahrplan aktualisieren",
-          "categories": "Zugkategorien"
+          "categories": "Zugkategorien",
+          "live_mode": "Live-Datenquelle",
+          "openboards_fallback": "Bei OpenBoards-Ausfall auf GTFS-RT zurückfallen",
+          "openboards_client_id": "DB Client-ID",
+          "openboards_api_key": "DB API-Key",
+          "clear_openboards_credentials": "Gespeicherte DB-Zugangsdaten löschen"
         },
         "data_description": {
           "horizon_minutes": "Wie weit voraus nach kommenden Zügen gesucht wird (10–360 Minuten).",
@@ -69,9 +74,17 @@
           "max_map_trains": "Obergrenze für gleichzeitige Zugmarker auf der Karte.",
           "update_interval_seconds": "Wie oft Echtzeitdaten und Positionen aktualisiert werden. Der freie DELFI-Feed ändert sich alle 10 Sekunden; 60 Sekunden sind ein guter Kompromiss.",
           "static_refresh_days": "Wie oft die großen Fahrplandateien (zusammen etwa 220 MB) geladen und indexiert werden. Kurzfristige Fahrplanausnahmen werden mit diesem Intervall nachgezogen.",
-          "categories": "Nur Züge der ausgewählten Kategorien werden angezeigt."
+          "categories": "Nur Züge der ausgewählten Kategorien werden angezeigt.",
+          "live_mode": "auto: DB OpenBoards nutzen, wenn Zugangsdaten gespeichert sind, sonst den freien GTFS-RT-Feed. openboards: nur DB OpenBoards. gtfs_rt: immer den freien DELFI/GTFS-RT-Feed nutzen.",
+          "openboards_fallback": "Nur bei Modus auto: Wenn OpenBoards oder das Bahnhofsverzeichnis ausfällt, auf den freien GTFS-RT-Feed zurückfallen statt nur den Fahrplan zu zeigen.",
+          "openboards_client_id": "Client-ID aus deiner Anwendung im DB API Marketplace (nicht der Key). Wird im Konfigurationseintrag gespeichert.",
+          "openboards_api_key": "DB-Api-Key aus deiner Anwendung im DB API Marketplace. Leer lassen, um den gespeicherten Key zu behalten. Der Key wird im Konfigurationseintrag gespeichert und in der Diagnose geschwärzt. Voraussetzung: OpenBoards im DB API Marketplace abonnieren.",
+          "clear_openboards_credentials": "Löscht gespeicherten DB-API-Key und Client-ID. OpenBoards kann danach erst wieder nach Neueingabe genutzt werden."
         }
       }
+    },
+    "error": {
+      "openboards_credentials_incomplete": "Für DB OpenBoards werden API-Key und Client-ID benötigt. Beides eingeben oder OpenBoards deaktivieren."
     }
   },
   "selector": {
@@ -81,6 +94,13 @@
         "regional": "Regionalverkehr (RE, RB, IRE, …)",
         "sbahn": "S-Bahn",
         "other": "Sonstige Schienenfahrzeuge"
+      }
+    },
+    "live_mode": {
+      "options": {
+        "auto": "Automatisch (OpenBoards, falls konfiguriert, sonst GTFS-RT)",
+        "openboards": "Nur DB OpenBoards",
+        "gtfs_rt": "DELFI / GTFS-RT (kostenlos, ohne Key)"
       }
     }
   },

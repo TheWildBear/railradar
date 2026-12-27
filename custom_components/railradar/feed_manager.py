@@ -18,10 +18,13 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .const import (
     CACHE_DIRNAME,
     GTFS_FEEDS,
+    OPENSTATION_NETEX_URL,
     STATIC_META_NAME,
+    STATION_MAP_MAX_AGE_DAYS,
     VERSION,
 )
 from .gtfs_static import build_point_index, read_meta
+from .openstation import StationDirectory, parse_openstation_netex
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -51,6 +54,9 @@ class FeedManager:
         self._feed_lock = asyncio.Lock()
         self._index_locks: dict[str, asyncio.Lock] = {}
         self._meta_cache: dict[str, Any] | None = None
+        self._station_lock = asyncio.Lock()
+        self._station_cache: StationDirectory | None = None
+        self._station_checked_at = 0.0
 
     def index_path(self, entry_id: str) -> Path:
         """Return the index database path for a config entry."""
@@ -223,6 +229,110 @@ class FeedManager:
                     new_meta.feed_version,
                 )
                 return path
+
+
+    @property
+    def station_map_path(self) -> Path:
+        """Return the compact OpenStation name → EVA cache file."""
+        return self.cache_dir / "openstation_stations.json"
+
+    async def _async_read_station_directory(self) -> tuple[StationDirectory, float] | None:
+        """Read the compact OpenStation directory from disk."""
+
+        def _read() -> tuple[StationDirectory, float] | None:
+            try:
+                data = json.loads(self.station_map_path.read_text("utf-8"))
+                updated_at = float(data.get("updated_at", 0.0))
+                directory = StationDirectory.from_json(data)
+            except (OSError, ValueError, TypeError):
+                return None
+            if len(directory) == 0:
+                return None
+            return directory, updated_at
+
+        return await self.hass.async_add_executor_job(_read)
+
+    async def _async_save_station_directory(
+        self, directory: StationDirectory
+    ) -> None:
+        """Persist the compact OpenStation directory."""
+        payload = directory.to_json()
+        payload["updated_at"] = time.time()
+
+        def _save() -> None:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.station_map_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), "utf-8")
+            os.replace(tmp, self.station_map_path)
+
+        await self.hass.async_add_executor_job(_save)
+
+    async def async_ensure_station_directory(self) -> StationDirectory:
+        """Return the OpenStation name → EVA directory, refreshing monthly."""
+        now = time.time()
+        max_age = STATION_MAP_MAX_AGE_DAYS * 86400
+        if (
+            self._station_cache is not None
+            and now - self._station_checked_at <= max_age
+        ):
+            return self._station_cache
+        async with self._station_lock:
+            cached = await self._async_read_station_directory()
+            if cached is not None:
+                directory, updated_at = cached
+                if now - updated_at <= max_age:
+                    self._station_cache = directory
+                    self._station_checked_at = updated_at
+                    return directory
+            xml_path = self.cache_dir / "openstation_netex.tmp"
+            try:
+                await self._async_ensure_dirs()
+                session = async_get_clientsession(self.hass)
+                headers = {"User-Agent": USER_AGENT}
+                async with session.get(
+                    OPENSTATION_NETEX_URL,
+                    headers=headers,
+                    timeout=DOWNLOAD_TIMEOUT,
+                    auto_decompress=False,
+                ) as resp:
+                    resp.raise_for_status()
+                    first = True
+                    async for chunk in resp.content.iter_chunked(256 * 1024):
+                        await self.hass.async_add_executor_job(
+                            _write_chunk, xml_path, chunk, first
+                        )
+                        first = False
+                if first:
+                    raise OSError("OpenStation download returned an empty body")
+                pairs = await self.hass.async_add_executor_job(
+                    parse_openstation_netex, xml_path
+                )
+                directory = StationDirectory(pairs)
+                if len(directory) == 0:
+                    raise ValueError("OpenStation dataset contained no stations")
+                await self._async_save_station_directory(directory)
+                self._station_cache = directory
+                self._station_checked_at = time.time()
+                _LOGGER.info(
+                    "OpenStation station directory updated: %d stations", len(directory)
+                )
+                return directory
+            except Exception as err:
+                if cached is not None:
+                    directory, updated_at = cached
+                    _LOGGER.warning(
+                        "OpenStation refresh failed, keeping existing station directory: %s",
+                        err,
+                    )
+                    self._station_cache = directory
+                    self._station_checked_at = updated_at
+                    return directory
+                raise
+            finally:
+                try:
+                    xml_path.unlink()
+                except FileNotFoundError:
+                    pass
 
     async def async_remove_index(self, entry_id: str) -> None:
         """Remove the cached index for a deleted config entry."""

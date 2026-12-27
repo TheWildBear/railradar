@@ -117,6 +117,7 @@ class RailRadarStatusSensor(RailRadarEntity, SensorEntity):
         meta = data.index_meta
         return {
             "realtime_error": data.rt_error,
+            "realtime_source": data.rt_source,
             "realtime_timestamp": data.rt_timestamp,
             "updated_at": data.updated_at.isoformat(),
             "static_feed_version": meta.feed_version,

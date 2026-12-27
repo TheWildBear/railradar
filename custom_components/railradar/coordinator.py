@@ -23,10 +23,14 @@ from .const import (
     CONF_HORIZON_MINUTES,
     CONF_LATITUDE,
     CONF_LIST_SIZE,
+    CONF_LIVE_MODE,
     CONF_LOCATION,
     CONF_LONGITUDE,
     CONF_MAP_RADIUS_KM,
     CONF_MAX_MAP_TRAINS,
+    CONF_OPENBOARDS_API_KEY,
+    CONF_OPENBOARDS_CLIENT_ID,
+    CONF_OPENBOARDS_FALLBACK,
     CONF_RADIUS,
     CONF_STATIC_REFRESH_DAYS,
     CONF_UPDATE_INTERVAL_SECONDS,
@@ -34,18 +38,30 @@ from .const import (
     DEFAULT_CATEGORIES,
     DEFAULT_HORIZON_MINUTES,
     DEFAULT_LIST_SIZE,
+    DEFAULT_LIVE_MODE,
     DEFAULT_MAP_RADIUS_KM,
     DEFAULT_MAX_MAP_TRAINS,
+    DEFAULT_OPENBOARDS_FALLBACK,
     DEFAULT_STATIC_REFRESH_DAYS,
     DEFAULT_UPDATE_INTERVAL_SECONDS,
     DOMAIN,
     GTFS_REALTIME_URL,
+    LIVE_MODE_GTFS_RT,
+    LIVE_MODE_OPENBOARDS,
     VERSION,
 )
 from .feed_manager import FeedManager
 from .gtfs_rt import parse_feed
 from .gtfs_static import load_calendar, read_meta
 from .models import IndexMeta, Passage, PointData, RtFeed, TrainPosition
+from .openboards import (
+    OpenBoardsAuthError,
+    OpenBoardsClient,
+    OpenBoardsError,
+    build_feed_from_boards,
+    plan_openboards_queries,
+)
+from .openstation import StationDirectory
 from .passages import compute_passages, compute_positions
 
 _LOGGER = logging.getLogger(__name__)
@@ -145,11 +161,18 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         self.static_refresh_days = int(
             options.get(CONF_STATIC_REFRESH_DAYS, DEFAULT_STATIC_REFRESH_DAYS)
         )
+        self.live_mode = str(options.get(CONF_LIVE_MODE, DEFAULT_LIVE_MODE))
+        self.openboards_api_key = str(options.get(CONF_OPENBOARDS_API_KEY) or "")
+        self.openboards_client_id = str(options.get(CONF_OPENBOARDS_CLIENT_ID) or "")
+        self.openboards_fallback = bool(
+            options.get(CONF_OPENBOARDS_FALLBACK, DEFAULT_OPENBOARDS_FALLBACK)
+        )
 
         self.index_path = feed_manager.index_path(entry.entry_id)
         self._rt_etag: str | None = None
         self._rt_feed: RtFeed | None = None
         self._rt_available: bool | None = None
+        self._openboards_failure_logged = False
         self._index_missing_logged = False
         self._previous_upcoming: list[Passage] | None = None
 
@@ -203,6 +226,80 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
                 return None, f"GTFS-RT ist veraltet ({int(age)} s alt)"
         self._rt_feed = feed
         return feed, None
+
+    async def _async_fetch_openboards(
+        self, now: datetime, directory: StationDirectory
+    ) -> tuple[RtFeed | None, str | None]:
+        """Fetch realtime data from DB OpenBoards for the relevant stations."""
+        plan = await self.hass.async_add_executor_job(
+            lambda: plan_openboards_queries(
+                self.index_path,
+                now,
+                self.horizon_minutes,
+                self.categories,
+                directory,
+            )
+        )
+        if not plan.stations:
+            return (
+                None,
+                "DB OpenBoards: keine passenden DB-Bahnhöfe für die anstehenden Züge gefunden",
+            )
+        client = OpenBoardsClient(
+            async_get_clientsession(self.hass),
+            self.openboards_api_key,
+            self.openboards_client_id,
+        )
+        try:
+            boards = await client.async_fetch_boards(
+                plan,
+                now - timedelta(minutes=15),
+                now + timedelta(minutes=max(self.horizon_minutes, 60) + 30),
+            )
+        except OpenBoardsAuthError as err:
+            return None, f"DB OpenBoards: Zugangsdaten abgelehnt ({err})"
+        except OpenBoardsError as err:
+            return None, f"DB OpenBoards nicht erreichbar: {err}"
+        if not boards:
+            return None, "DB OpenBoards lieferte keine Tafeln"
+        feed = await self.hass.async_add_executor_job(
+            build_feed_from_boards, now, plan, boards
+        )
+        return feed, None
+
+    async def _async_fetch_live(
+        self, now: datetime
+    ) -> tuple[RtFeed | None, str | None, str]:
+        """Fetch live data via DB OpenBoards or the free GTFS-RT feed."""
+        credentials = bool(self.openboards_api_key and self.openboards_client_id)
+        use_db = self.live_mode != LIVE_MODE_GTFS_RT and credentials
+        if self.live_mode == LIVE_MODE_OPENBOARDS and not credentials:
+            return (
+                None,
+                "DB OpenBoards ist nicht konfiguriert (API-Key und Client-ID fehlen)",
+                "openboards",
+            )
+        if use_db:
+            try:
+                directory = await self.feed_manager.async_ensure_station_directory()
+                feed, error = await self._async_fetch_openboards(now, directory)
+            except Exception as err:
+                feed, error = None, f"OpenStation/DB OpenBoards nicht verfügbar: {err}"
+            if feed is not None:
+                if self._openboards_failure_logged:
+                    _LOGGER.info("RailRadar DB OpenBoards data is available again")
+                self._openboards_failure_logged = False
+                return feed, None, "openboards"
+            if self.live_mode == LIVE_MODE_OPENBOARDS or not self.openboards_fallback:
+                return None, error, "openboards"
+            if not self._openboards_failure_logged:
+                _LOGGER.warning(
+                    "RailRadar: DB OpenBoards unavailable, falling back to GTFS-RT: %s",
+                    error,
+                )
+                self._openboards_failure_logged = True
+        feed, error = await self._async_fetch_rt()
+        return feed, error, "gtfs-rt"
 
     def _log_rt_state(self, ok: bool, error: str | None) -> None:
         if not ok and self._rt_available is not False:
@@ -258,7 +355,7 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
             self._index_missing_logged = False
 
         now = dt_util.utcnow()
-        rt_feed, rt_error = await self._async_fetch_rt()
+        rt_feed, rt_error, rt_source = await self._async_fetch_live(now)
         rt_ok = rt_feed is not None
         self._log_rt_state(rt_ok, rt_error)
 
@@ -300,5 +397,6 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
             rt_ok=rt_ok,
             rt_timestamp=rt_feed.timestamp if rt_feed is not None else None,
             rt_error=rt_error,
+            rt_source=rt_source,
             updated_at=now,
         )

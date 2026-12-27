@@ -19,14 +19,19 @@ from custom_components.railradar.config_flow import (
 from custom_components.railradar.const import (
     CONF_APPROACHING_LEAD_MINUTES,
     CONF_CATEGORIES,
+    CONF_CLEAR_OPENBOARDS,
     CONF_HORIZON_MINUTES,
     CONF_LATITUDE,
     CONF_LIST_SIZE,
+    CONF_LIVE_MODE,
     CONF_LOCATION,
     CONF_LONGITUDE,
     CONF_MAP_RADIUS_KM,
     CONF_MAX_MAP_TRAINS,
     CONF_NAME,
+    CONF_OPENBOARDS_API_KEY,
+    CONF_OPENBOARDS_CLIENT_ID,
+    CONF_OPENBOARDS_FALLBACK,
     CONF_RADIUS,
     CONF_STATIC_REFRESH_DAYS,
     CONF_UPDATE_INTERVAL_SECONDS,
@@ -291,7 +296,71 @@ async def test_options_flow(hass: HomeAssistant, connection_ok, mock_setup_entry
         CONF_UPDATE_INTERVAL_SECONDS: 45,
         CONF_STATIC_REFRESH_DAYS: 3,
         CONF_CATEGORIES: ["regional", "sbahn"],
+        CONF_LIVE_MODE: "auto",
+        CONF_OPENBOARDS_FALLBACK: True,
+        CONF_OPENBOARDS_CLIENT_ID: "",
     }
+
+
+async def test_options_openboards_credentials(hass: HomeAssistant, connection_ok, mock_setup_entry) -> None:
+    """Credentials can be saved, a blank key keeps the old one and clear removes both."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Test Bridge",
+        unique_id="48.0000,11.0200",
+        data=ENTRY_DATA,
+        options={
+            CONF_OPENBOARDS_API_KEY: "old-secret",
+            CONF_OPENBOARDS_CLIENT_ID: "old-client",
+        },
+    )
+    entry.add_to_hass(hass)
+    base = {
+        CONF_HORIZON_MINUTES: 120.0,
+        CONF_LIST_SIZE: 5.0,
+        CONF_APPROACHING_LEAD_MINUTES: 5.0,
+        CONF_MAP_RADIUS_KM: 20.0,
+        CONF_MAX_MAP_TRAINS: 30.0,
+        CONF_UPDATE_INTERVAL_SECONDS: 60.0,
+        CONF_STATIC_REFRESH_DAYS: 7.0,
+        CONF_CATEGORIES: ["regional", "sbahn", "long_distance"],
+        CONF_LIVE_MODE: "openboards",
+        CONF_OPENBOARDS_FALLBACK: False,
+    }
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {**base, CONF_OPENBOARDS_CLIENT_ID: "new-client"},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_OPENBOARDS_API_KEY] == "old-secret"
+    assert entry.options[CONF_OPENBOARDS_CLIENT_ID] == "new-client"
+    assert entry.options[CONF_LIVE_MODE] == "openboards"
+    assert entry.options[CONF_OPENBOARDS_FALLBACK] is False
+
+    # A new key replaces the old one.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {**base, CONF_OPENBOARDS_CLIENT_ID: "new-client", CONF_OPENBOARDS_API_KEY: "new-secret"},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_OPENBOARDS_API_KEY] == "new-secret"
+
+    # Clearing removes both credentials.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            **base,
+            CONF_OPENBOARDS_CLIENT_ID: "new-client",
+            CONF_OPENBOARDS_API_KEY: "new-secret",
+            CONF_CLEAR_OPENBOARDS: True,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert CONF_OPENBOARDS_API_KEY not in entry.options
+    assert CONF_OPENBOARDS_CLIENT_ID not in entry.options
 
 
 async def test_reconfigure_flow(hass: HomeAssistant, connection_ok, mock_setup_entry) -> None:

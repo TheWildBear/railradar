@@ -7,7 +7,7 @@ from typing import Final
 
 DOMAIN: Final = "railradar"
 NAME: Final = "RailRadar"
-VERSION: Final = "0.1.0"
+VERSION: Final = "0.2.0"
 
 # Data sources (all public, no API key required).
 GTFS_FEEDS: Final = {
@@ -24,6 +24,24 @@ GTFS_FEEDS: Final = {
 }
 GTFS_REALTIME_URL: Final = "https://realtime.gtfs.de/realtime-free.pb"
 GTFS_SOURCE_URL: Final = "https://gtfs.de/de/feeds/"
+OPENSTATION_NETEX_URL: Final = "https://bahnhof.de/daten/netex"
+OPENBOARDS_BASE_URL: Final = (
+    "https://apis.deutschebahn.com/db-api-marketplace/apis/open-boards/v1"
+)
+STATION_MAP_MAX_AGE_DAYS: Final = 30
+
+# Live data source selection.
+CONF_LIVE_MODE: Final = "live_mode"
+CONF_OPENBOARDS_API_KEY: Final = "openboards_api_key"
+CONF_OPENBOARDS_CLIENT_ID: Final = "openboards_client_id"
+CONF_OPENBOARDS_FALLBACK: Final = "openboards_fallback"
+CONF_CLEAR_OPENBOARDS: Final = "clear_openboards_credentials"
+LIVE_MODE_AUTO: Final = "auto"
+LIVE_MODE_OPENBOARDS: Final = "openboards"
+LIVE_MODE_GTFS_RT: Final = "gtfs_rt"
+ALL_LIVE_MODES: Final = (LIVE_MODE_AUTO, LIVE_MODE_OPENBOARDS, LIVE_MODE_GTFS_RT)
+DEFAULT_LIVE_MODE: Final = LIVE_MODE_AUTO
+DEFAULT_OPENBOARDS_FALLBACK: Final = True
 
 # Configuration keys stored in ConfigEntry.data.
 CONF_NAME: Final = "name"
@@ -102,5 +120,6 @@ STATIC_META_NAME: Final = "static_meta.json"
 DATA_ATTRIBUTION: Final = (
     "Fahrplandaten: DELFI e.V. / gtfs.de (CC BY 4.0). "
     "shapes.txt: OpenStreetMap-Mitwirkende (ODbL 1.0). "
-    "Echtzeitdaten: gtfs.de / DELFI (CC BY-SA 4.0)."
+    "Echtzeitdaten: gtfs.de / DELFI (CC BY-SA 4.0) oder DB OpenBoards "
+    "(DB InfraGO, Free-Tarif). Bahnhofsverzeichnis: OpenStation / DB InfraGO (CC0)."
 )

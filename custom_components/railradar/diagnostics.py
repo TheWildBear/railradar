@@ -7,7 +7,12 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import DATA_ATTRIBUTION, DOMAIN, VERSION
+from .const import (
+    CONF_OPENBOARDS_API_KEY,
+    DATA_ATTRIBUTION,
+    DOMAIN,
+    VERSION,
+)
 from .coordinator import RailRadarCoordinator
 
 
@@ -17,12 +22,15 @@ async def async_get_config_entry_diagnostics(
     """Return non-sensitive diagnostic information for a config entry."""
     coordinator: RailRadarCoordinator = entry.runtime_data
     data = coordinator.data
+    options = dict(entry.options)
+    if options.get(CONF_OPENBOARDS_API_KEY):
+        options[CONF_OPENBOARDS_API_KEY] = "**REDACTED**"
     result: dict[str, Any] = {
         "integration": {"domain": DOMAIN, "version": VERSION},
         "entry": {
             "title": entry.title,
             "data": dict(entry.data),
-            "options": dict(entry.options),
+            "options": options,
             "state": str(entry.state),
         },
         "attribution": DATA_ATTRIBUTION,
@@ -37,6 +45,7 @@ async def async_get_config_entry_diagnostics(
         "realtime_ok": data.rt_ok,
         "realtime_timestamp": data.rt_timestamp,
         "realtime_error": data.rt_error,
+        "realtime_source": data.rt_source,
         "upcoming_count": len(data.upcoming),
         "map_train_count": len(data.map_trains),
         "index": {

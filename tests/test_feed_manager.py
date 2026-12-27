@@ -265,3 +265,111 @@ async def test_download_feed_uses_etag_and_304(hass: HomeAssistant, tmp_path) ->
         pytest.raises(aiohttp.ClientError),
     ):
         await manager._async_download_feed("rv", 7)
+
+
+def _station_xml() -> bytes:
+    xml = (
+        '<?xml version="1.0"?><PublicationDelivery xmlns="http://www.netex.org.uk/netex">'
+        '<dataObjects><CompositeFrame><frames><SiteFrame><stopPlaces>'
+        '<StopPlace id="dhid:de:09162:7:EdB"><keyList>'
+        '<KeyValue><Key>EVA</Key><Value>8004129</Value></KeyValue></keyList>'
+        '<Name lang="de">München-Hackerbrücke</Name><quays><Quay><Name>Gleis 1</Name></Quay></quays></StopPlace>'
+        '<StopPlace id="dhid:de:09162:8:EdB"><keyList>'
+        '<KeyValue><Key>EVA</Key><Value>8004128</Value></KeyValue></keyList>'
+        '<Name lang="de">München Donnersbergerbrücke</Name></StopPlace>'
+        '</stopPlaces></SiteFrame></frames></CompositeFrame></dataObjects></PublicationDelivery>'
+    )
+    return xml.encode("utf-8")
+
+
+async def test_station_directory_cached_and_downloaded(hass: HomeAssistant, tmp_path) -> None:
+    """A fresh station directory is cached; a missing one is downloaded and parsed."""
+    import gzip
+    import json
+
+    from custom_components.railradar.openstation import StationDirectory
+
+    manager = FeedManager(hass)
+    manager.cache_dir = tmp_path
+    fresh = StationDirectory([("München Hbf", "8000261")])
+    with patch.object(manager, "_async_read_station_directory", return_value=(fresh, time.time())):
+        result = await manager.async_ensure_station_directory()
+    assert result.resolve("München Hbf") == "8000261"
+
+    # Missing cache: download gzip NeTEx, parse and persist compact JSON.
+    manager2 = FeedManager(hass)
+    manager2.cache_dir = tmp_path
+    session = _FakeSession([_FakeResponse(200, [gzip.compress(_station_xml())], etag=None)])
+    with patch(
+        "custom_components.railradar.feed_manager.async_get_clientsession",
+        return_value=session,
+    ):
+        result2 = await manager2.async_ensure_station_directory()
+    assert len(result2) == 2
+    assert result2.resolve("München Hackerbrücke") == "8004129"
+    saved = json.loads(manager2.station_map_path.read_text("utf-8"))
+    assert saved["version"] == 1
+    assert ["München-Hackerbrücke", "8004129"] in saved["stations"]
+    assert len(saved["stations"]) == 2
+    assert not (tmp_path / "openstation_netex.tmp").exists()
+    # The GET must not let aiohttp transparently decompress the gzip payload.
+    assert session.calls[0][1]["auto_decompress"] is False
+    assert session.calls[0][0] == "https://bahnhof.de/daten/netex"
+
+    # Fresh compact cache is used on a new manager without any HTTP call.
+    session2 = _FakeSession([])
+    manager3 = FeedManager(hass)
+    manager3.cache_dir = tmp_path
+    with patch(
+        "custom_components.railradar.feed_manager.async_get_clientsession",
+        return_value=session2,
+    ):
+        result3 = await manager3.async_ensure_station_directory()
+    assert result3.resolve("München Hackerbrücke") == "8004129"
+    assert session2.calls == []
+
+
+async def test_station_directory_keeps_old_on_failure(hass: HomeAssistant, tmp_path) -> None:
+    """A failed refresh keeps the old station directory; no cache raises."""
+    import json
+
+    manager = FeedManager(hass)
+    manager.cache_dir = tmp_path
+    old = {
+        "version": 1,
+        "updated_at": time.time() - 40 * 86400,
+        "stations": [["München Hbf", "8000261"]],
+    }
+    manager.station_map_path.write_text(json.dumps(old), "utf-8")
+
+    async def broken_get(url, **kwargs):
+        raise aiohttp.ClientError("offline")
+
+    class BrokenSession:
+        def get(self, url, **kwargs):
+            raise aiohttp.ClientError("offline")
+
+    with (
+        patch(
+            "custom_components.railradar.feed_manager.async_get_clientsession",
+            return_value=BrokenSession(),
+        ),
+        patch("custom_components.railradar.feed_manager._LOGGER.warning") as warn_mock,
+    ):
+        result = await manager.async_ensure_station_directory()
+    assert result.resolve("München Hbf") == "8000261"
+    warn_mock.assert_called_once()
+
+    # Corrupt JSON without an old fallback propagates an error.
+    corrupt = FeedManager(hass)
+    corrupt.cache_dir = tmp_path / "corrupt"
+    corrupt.cache_dir.mkdir()
+    (corrupt.cache_dir / "openstation_stations.json").write_text("{broken", "utf-8")
+    with (
+        patch(
+            "custom_components.railradar.feed_manager.async_get_clientsession",
+            return_value=BrokenSession(),
+        ),
+        pytest.raises(aiohttp.ClientError),
+    ):
+        await corrupt.async_ensure_station_directory()

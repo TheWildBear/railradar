@@ -50,7 +50,7 @@
     "step": {
       "init": {
         "title": "RailRadar options",
-        "description": "Tune list length, map display, update interval and data refresh. Version {version}.",
+        "description": "Tune list length, map display, update interval and live data source. Version {version}.",
         "data": {
           "horizon_minutes": "Look-ahead window",
           "list_size": "Trains in the list",
@@ -59,7 +59,12 @@
           "max_map_trains": "Maximum trains on the map",
           "update_interval_seconds": "Realtime update interval",
           "static_refresh_days": "Refresh timetable",
-          "categories": "Train categories"
+          "categories": "Train categories",
+          "live_mode": "Live data source",
+          "openboards_fallback": "Fall back to GTFS-RT if OpenBoards fails",
+          "openboards_client_id": "DB Client ID",
+          "openboards_api_key": "DB API key",
+          "clear_openboards_credentials": "Remove stored DB credentials"
         },
         "data_description": {
           "horizon_minutes": "How far ahead upcoming trains are searched (10–360 minutes).",
@@ -69,9 +74,17 @@
           "max_map_trains": "Upper limit for live train markers on the map.",
           "update_interval_seconds": "How often realtime data and positions are refreshed. The free DELFI feed changes every 10 seconds; 60 seconds is a good compromise.",
           "static_refresh_days": "How often the large static timetable files (about 220 MB) are downloaded and indexed. Short-term timetable exceptions are refreshed with this interval.",
-          "categories": "Only trains from the selected categories are shown."
+          "categories": "Only trains from the selected categories are shown.",
+          "live_mode": "auto: use DB OpenBoards when credentials are stored, otherwise the free GTFS-RT feed. openboards: only DB OpenBoards. gtfs_rt: always use the free DELFI/GTFS-RT feed.",
+          "openboards_fallback": "Only for mode auto: if OpenBoards or the station directory fails, use the free GTFS-RT feed instead of showing schedule data only.",
+          "openboards_client_id": "Client ID from your DB API Marketplace application (not the key). Stored in the config entry.",
+          "openboards_api_key": "DB-Api-Key from your DB API Marketplace application. Leave blank to keep the stored key. The key is stored in the config entry and redacted in diagnostics. Prerequisite: subscribe to OpenBoards in the DB API Marketplace.",
+          "clear_openboards_credentials": "Removes both the stored DB API key and Client ID. OpenBoards can then no longer be used until new credentials are entered."
         }
       }
+    },
+    "error": {
+      "openboards_credentials_incomplete": "DB OpenBoards needs both API key and Client ID. Enter both or disable OpenBoards."
     }
   },
   "selector": {
@@ -81,6 +94,13 @@
         "regional": "Regional trains (RE, RB, IRE, …)",
         "sbahn": "S-Bahn",
         "other": "Other rail vehicles"
+      }
+    },
+    "live_mode": {
+      "options": {
+        "auto": "Automatic (OpenBoards if configured, otherwise GTFS-RT)",
+        "openboards": "DB OpenBoards only",
+        "gtfs_rt": "DELFI / GTFS-RT (free, no key)"
       }
     }
   },
