@@ -16,8 +16,6 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
-    LocationSelector,
-    LocationSelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -34,11 +32,14 @@ from .const import (
     CONF_APPROACHING_LEAD_MINUTES,
     CONF_CATEGORIES,
     CONF_HORIZON_MINUTES,
+    CONF_LATITUDE,
     CONF_LIST_SIZE,
     CONF_LOCATION,
+    CONF_LONGITUDE,
     CONF_MAP_RADIUS_KM,
     CONF_MAX_MAP_TRAINS,
     CONF_NAME,
+    CONF_RADIUS,
     CONF_STATIC_REFRESH_DAYS,
     CONF_UPDATE_INTERVAL_SECONDS,
     DEFAULT_APPROACHING_LEAD_MINUTES,
@@ -84,6 +85,7 @@ def _number_selector(
     step: float,
     unit: str | None = None,
 ) -> NumberSelector:
+    """Build a boxed number selector, optionally with a unit."""
     if unit is None:
         return NumberSelector(
             NumberSelectorConfig(
@@ -112,17 +114,70 @@ def _categories_selector() -> SelectSelector:
     )
 
 
-def _point_schema() -> vol.Schema:
+def _point_schema(current: dict[str, Any] | None = None) -> vol.Schema:
+    """Schema for the point.
+
+    Deliberately uses plain number fields instead of the location picker: the
+    location selector requires a non-empty map value and makes the HA mobile
+    form render empty in some frontend versions.
+    """
+    current = current or {}
+    lat_default = round(float(current.get(CONF_LATITUDE, 0.0)), 6)
+    lon_default = round(float(current.get(CONF_LONGITUDE, 0.0)), 6)
+    radius_default = float(current.get(CONF_RADIUS, DEFAULT_RADIUS_M))
     return vol.Schema(
         {
-            vol.Required(CONF_NAME): TextSelector(
+            vol.Required(CONF_NAME, default=str(current.get(CONF_NAME, ""))): TextSelector(
                 TextSelectorConfig(type=TextSelectorType.TEXT)
             ),
-            vol.Required(CONF_LOCATION): LocationSelector(
-                LocationSelectorConfig(radius=True)
+            vol.Required(CONF_LATITUDE, default=lat_default): NumberSelector(
+                NumberSelectorConfig(
+                    min=-90.0,
+                    max=90.0,
+                    step="any",
+                    mode=NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(CONF_LONGITUDE, default=lon_default): NumberSelector(
+                NumberSelectorConfig(
+                    min=-180.0,
+                    max=180.0,
+                    step="any",
+                    mode=NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Required(CONF_RADIUS, default=radius_default): _number_selector(
+                MIN_RADIUS_M, MAX_RADIUS_M, 10, "m"
             ),
         }
     )
+
+
+def validate_point(latitude: Any, longitude: Any, radius: Any) -> dict[str, str]:
+    """Validate raw point values and return field-specific error keys."""
+    errors: dict[str, str] = {}
+    try:
+        lat = float(latitude)
+    except (TypeError, ValueError):
+        errors[CONF_LATITUDE] = "invalid_latitude"
+    else:
+        if not -90.0 <= lat <= 90.0:
+            errors[CONF_LATITUDE] = "invalid_latitude"
+    try:
+        lon = float(longitude)
+    except (TypeError, ValueError):
+        errors[CONF_LONGITUDE] = "invalid_longitude"
+    else:
+        if not -180.0 <= lon <= 180.0:
+            errors[CONF_LONGITUDE] = "invalid_longitude"
+    try:
+        rad = float(radius)
+    except (TypeError, ValueError):
+        errors[CONF_RADIUS] = "invalid_radius"
+    else:
+        if not MIN_RADIUS_M <= rad <= MAX_RADIUS_M:
+            errors[CONF_RADIUS] = "invalid_radius"
+    return errors
 
 
 def _options_schema(current: dict[str, Any]) -> vol.Schema:
@@ -238,35 +293,42 @@ class RailRadarConfigFlow(ConfigFlow, domain=DOMAIN):
             return False
         return True
 
-    def _validate_location(
-        self, location: dict[str, Any]
-    ) -> tuple[float, float, float] | None:
-        try:
-            lat = float(location["latitude"])
-            lon = float(location["longitude"])
-            radius = float(location.get("radius", DEFAULT_RADIUS_M))
-        except (KeyError, TypeError, ValueError):
-            return None
-        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
-            return None
-        if not (MIN_RADIUS_M <= radius <= MAX_RADIUS_M):
-            return None
-        return lat, lon, radius
+    def _point_defaults(self) -> dict[str, Any]:
+        """Default point values: Home Assistant's home coordinates."""
+        return {
+            CONF_NAME: "",
+            CONF_LATITUDE: round(float(self.hass.config.latitude), 6),
+            CONF_LONGITUDE: round(float(self.hass.config.longitude), 6),
+            CONF_RADIUS: DEFAULT_RADIUS_M,
+        }
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for the point name and location."""
+        """Ask for the point name, coordinates and radius."""
         errors: dict[str, str] = {}
+        defaults = self._point_defaults()
         if user_input is not None:
-            name = _make_title(user_input[CONF_NAME])
-            location = self._validate_location(user_input[CONF_LOCATION])
+            name = _make_title(str(user_input.get(CONF_NAME, "")))
+            defaults = {
+                CONF_NAME: user_input.get(CONF_NAME, ""),
+                CONF_LATITUDE: user_input.get(CONF_LATITUDE, defaults[CONF_LATITUDE]),
+                CONF_LONGITUDE: user_input.get(CONF_LONGITUDE, defaults[CONF_LONGITUDE]),
+                CONF_RADIUS: user_input.get(CONF_RADIUS, defaults[CONF_RADIUS]),
+            }
             if not name or len(name) > 80:
                 errors[CONF_NAME] = "invalid_name"
-            elif location is None:
-                errors[CONF_LOCATION] = "invalid_location"
-            else:
-                lat, lon, radius = location
+            errors.update(
+                validate_point(
+                    user_input.get(CONF_LATITUDE),
+                    user_input.get(CONF_LONGITUDE),
+                    user_input.get(CONF_RADIUS, DEFAULT_RADIUS_M),
+                )
+            )
+            if not errors:
+                lat = round(float(user_input[CONF_LATITUDE]), 6)
+                lon = round(float(user_input[CONF_LONGITUDE]), 6)
+                radius = float(user_input.get(CONF_RADIUS, DEFAULT_RADIUS_M))
                 unique_id = f"{lat:.4f},{lon:.4f}"
                 await self.async_set_unique_id(unique_id)
                 self._abort_if_unique_id_configured()
@@ -296,26 +358,44 @@ class RailRadarConfigFlow(ConfigFlow, domain=DOMAIN):
                     )
         return self.async_show_form(
             step_id="user",
-            data_schema=_point_schema(),
+            data_schema=_point_schema(defaults),
             errors=errors,
         )
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Allow changing name, point, radius and categories later."""
+        """Allow changing name, point and radius later."""
         entry = self._get_reconfigure_entry()
         current_lat, current_lon, current_radius = point_coordinates(dict(entry.data))
         errors: dict[str, str] = {}
+        defaults: dict[str, Any] = {
+            CONF_NAME: entry.title or entry.data.get(CONF_NAME, ""),
+            CONF_LATITUDE: current_lat,
+            CONF_LONGITUDE: current_lon,
+            CONF_RADIUS: current_radius,
+        }
         if user_input is not None:
-            name = _make_title(user_input[CONF_NAME])
-            location = self._validate_location(user_input[CONF_LOCATION])
+            name = _make_title(str(user_input.get(CONF_NAME, "")))
+            defaults = {
+                CONF_NAME: user_input.get(CONF_NAME, ""),
+                CONF_LATITUDE: user_input.get(CONF_LATITUDE, current_lat),
+                CONF_LONGITUDE: user_input.get(CONF_LONGITUDE, current_lon),
+                CONF_RADIUS: user_input.get(CONF_RADIUS, current_radius),
+            }
             if not name or len(name) > 80:
                 errors[CONF_NAME] = "invalid_name"
-            elif location is None:
-                errors[CONF_LOCATION] = "invalid_location"
-            else:
-                lat, lon, radius = location
+            errors.update(
+                validate_point(
+                    user_input.get(CONF_LATITUDE),
+                    user_input.get(CONF_LONGITUDE),
+                    user_input.get(CONF_RADIUS, current_radius),
+                )
+            )
+            if not errors:
+                lat = round(float(user_input[CONF_LATITUDE]), 6)
+                lon = round(float(user_input[CONF_LONGITUDE]), 6)
+                radius = float(user_input.get(CONF_RADIUS, current_radius))
                 unique_id = f"{lat:.4f},{lon:.4f}"
                 for other in self.hass.config_entries.async_entries(DOMAIN):
                     if other.entry_id != entry.entry_id and other.unique_id == unique_id:
@@ -335,17 +415,9 @@ class RailRadarConfigFlow(ConfigFlow, domain=DOMAIN):
                     },
                     reason="reconfigure_successful",
                 )
-        suggested = {
-            CONF_NAME: entry.title or entry.data.get(CONF_NAME, ""),
-            CONF_LOCATION: {
-                "latitude": current_lat,
-                "longitude": current_lon,
-                "radius": current_radius,
-            },
-        }
         return self.async_show_form(
             step_id="reconfigure",
-            data_schema=self.add_suggested_values_to_schema(_point_schema(), suggested),
+            data_schema=_point_schema(defaults),
             errors=errors,
         )
 

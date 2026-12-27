@@ -12,7 +12,7 @@ Legende: ✅ umgesetzt · ➖ nicht anwendbar (begründet) · ⏳ offen
 | `appropriate-polling` | ✅ | Echtzeit standardmäßig alle 60 s (30–300 s einstellbar), Fahrplan alle 7 Tage (1–14 Tage), ETag für Fahrplan-ZIPs und Echtzeit. |
 | `brands` | ✅ | `brand/icon.png`, `brand/logo.png`; für Core wäre zusätzlich ein PR im Brands-Repository nötig. |
 | `common-modules` | ✅ | `coordinator.py`, `entity.py`, `const.py`, `models.py`; Datenbeschaffung getrennt in `feed_manager.py`, `gtfs_static.py`, `gtfs_rt.py`, `passages.py`. |
-| `config-flow` | ✅ | UI-Flow mit Karten-Location-Selector inkl. Radius, `data_description`, Reconfigure- und Options-Flow. |
+| `config-flow` | ✅ | UI-Flow mit Koordinaten- und Radiusfeldern (bewusst ohne Location-Selector, da dieser im mobilen Formular leer rendern kann), `data_description`, Reconfigure- und Options-Flow. |
 | `config-flow-test-coverage` | ✅ | `tests/test_config_flow.py` deckt Erfolg, Validierungsfehler, Verbindungsfehler, Duplikate, Optionen und Reconfigure ab. |
 | `dependency-transparency` | ✅ | Einzige Abhängigkeit: `gtfs-realtime-bindings==3.0.0` (Open Source, PyPI). |
 | `docs-actions` | ✅ | README-Abschnitt „Aktionen“ und `services.yaml`. |
@@ -90,7 +90,7 @@ Die Suite unter `tests/` verwendet ausschließlich synthetische GTFS- und GTFS-R
 - Setup, alle Plattformen, Services, Diagnose, Reparaturhinweis, Entladen/Entfernen
 - Fehlerfälle (Echtzeit weg, Fahrplanaktualisierung fehlgeschlagen, leerer Korridor)
 
-Aktueller Stand (27.12.2026): **66 Tests grün, 98 % Gesamtabdeckung**, jedes Modul über 95 % (niedrigstes: `gtfs_static.py` mit 97 %; `gtfs_rt.py` 99 %; `config_flow.py`, `sensor.py`, `binary_sensor.py`, `event.py`, `diagnostics.py` 100 %). Reproduzierbar mit:
+Aktueller Stand (27.12.2026): **67 Tests grün, 98 % Gesamtabdeckung**, jedes Modul über 95 % (niedrigstes: `gtfs_static.py` mit 97 %; `gtfs_rt.py` 99 %; `config_flow.py`, `sensor.py`, `binary_sensor.py`, `event.py`, `diagnostics.py` 100 %). Reproduzierbar mit:
 
 ```bash
 .venv/bin/pytest -q --cov=custom_components.railradar --cov-report=term-missing

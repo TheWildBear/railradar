@@ -50,7 +50,7 @@ Voraussetzung: Das Projekt muss in einem Git-Repository liegen, das HACS erreich
 
 ## Einrichtung
 
-1. **Punkt und Radius:** In der Karte die Brücke bzw. den Punkt wählen und den Radius einstellen (20–2000 m, Standard 150 m). Der Radius bestimmt, welche Strecken als „an diesem Punkt vorbei“ gelten.
+1. **Koordinaten:** Breitengrad und Längengrad des Punktes (z. B. der Brücke) in Dezimalgrad eintragen. Die Felder sind mit den Home-Koordinaten vorbelegt; Koordinaten bekommst du z. B. per Rechtsklick in Google Maps oder OpenStreetMap. Der **Erkennungsradius** (20–2000 m, Standard 150 m) bestimmt, welche Strecken als „an diesem Punkt vorbei“ gelten.
 2. **Name:** z. B. „Brücke Hauptstraße“.
 3. Nach dem Anlegen lädt RailRadar einmalig etwa 220 MB Fahrplandaten und baut einen lokalen Index nur für den Korridor um den Punkt. Das dauert je nach Hardware einige Minuten; danach ist der Punkt sofort nutzbar. Der Index wird standardmäßig nur alle 7 Tage erneuert.
 4. **Optionen** (jederzeit änderbar):
@@ -63,7 +63,7 @@ Voraussetzung: Das Projekt muss in einem Git-Repository liegen, das HACS erreich
    - Fahrplan-Aktualisierung (1–14 Tage, Standard 7)
    - Zugkategorien: Fernverkehr, Regionalverkehr, S-Bahn, Sonstige
 
-Über **Konfigurieren → Neu konfigurieren** lassen sich Name, Koordinate und Radius ändern. Bei geändertem Punkt oder Radius wird der Index neu aufgebaut.
+Über **Konfigurieren → Neu konfigurieren** lassen sich Name, Koordinaten und Radius ändern. Bei geändertem Punkt oder Radius wird der Index neu aufgebaut.
 
 ## Entitäten
 
@@ -247,7 +247,7 @@ python3 -m venv .venv
 .venv/bin/ruff check custom_components tests scripts
 ```
 
-Aktueller Stand: 66 Tests, 98 % Abdeckung, mypy strict und ruff ohne Befunde. Die Tests verwenden synthetische GTFS- und GTFS-RT-Dateien (kein Netzwerk nötig). Manueller Test mit echten Daten:
+Aktueller Stand: 67 Tests, 98 % Abdeckung, mypy strict und ruff ohne Befunde. Die Tests verwenden synthetische GTFS- und GTFS-RT-Dateien (kein Netzwerk nötig). Manueller Test mit echten Daten:
 
 ```bash
 python scripts/live_probe.py --lat 48.1416 --lon 11.5360 --radius 150

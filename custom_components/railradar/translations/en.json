@@ -3,32 +3,42 @@
     "step": {
       "user": {
         "title": "Set up RailRadar point",
-        "description": "Pick the point (for example a bridge) and the radius around it. Every train whose scheduled route crosses this circle is detected.",
+        "description": "Enter the coordinates of the point (for example a bridge) and the detection radius. Every train whose scheduled route crosses this circle is detected.",
         "data": {
           "name": "Name",
-          "location": "Point and detection radius"
+          "latitude": "Latitude",
+          "longitude": "Longitude",
+          "radius": "Detection radius"
         },
         "data_description": {
           "name": "Shown as device name, for example \"Bridge Main Street\".",
-          "location": "Select the coordinate on the map and set the radius in metres. A radius of 100–200 m is usually enough for a bridge."
+          "latitude": "Latitude of the point in decimal degrees (WGS84), for example from Google Maps or OpenStreetMap.",
+          "longitude": "Longitude of the point in decimal degrees (WGS84).",
+          "radius": "Every scheduled rail route within this distance of the point counts. 100–200 m is usually enough for a bridge."
         }
       },
       "reconfigure": {
         "title": "Adjust RailRadar point",
-        "description": "Change the name, coordinate or detection radius. The static timetable index is rebuilt if the point or radius changes.",
+        "description": "Enter the coordinates of the point (for example a bridge) and the detection radius. Every train whose scheduled route crosses this circle is detected.",
         "data": {
           "name": "Name",
-          "location": "Point and detection radius"
+          "latitude": "Latitude",
+          "longitude": "Longitude",
+          "radius": "Detection radius"
         },
         "data_description": {
-          "name": "Shown as device name.",
-          "location": "Select the new coordinate and radius."
+          "name": "Shown as device name, for example \"Bridge Main Street\".",
+          "latitude": "Latitude of the point in decimal degrees (WGS84), for example from Google Maps or OpenStreetMap.",
+          "longitude": "Longitude of the point in decimal degrees (WGS84).",
+          "radius": "Every scheduled rail route within this distance of the point counts. 100–200 m is usually enough for a bridge."
         }
       }
     },
     "error": {
       "invalid_name": "Please enter a name with 1 to 80 characters.",
-      "invalid_location": "The coordinate is invalid or the radius is outside 20–2000 metres.",
+      "invalid_latitude": "Latitude must be between -90 and 90 degrees.",
+      "invalid_longitude": "Longitude must be between -180 and 180 degrees.",
+      "invalid_radius": "Radius must be between 20 and 2000 metres.",
       "cannot_connect": "The public timetable or realtime source is currently unreachable. Please try again later."
     },
     "abort": {

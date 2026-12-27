@@ -11,13 +11,19 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.railradar.config_flow import RailRadarConfigFlow
+from custom_components.railradar.config_flow import (
+    RailRadarConfigFlow,
+    _point_schema,
+    validate_point,
+)
 from custom_components.railradar.const import (
     CONF_APPROACHING_LEAD_MINUTES,
     CONF_CATEGORIES,
     CONF_HORIZON_MINUTES,
+    CONF_LATITUDE,
     CONF_LIST_SIZE,
     CONF_LOCATION,
+    CONF_LONGITUDE,
     CONF_MAP_RADIUS_KM,
     CONF_MAX_MAP_TRAINS,
     CONF_NAME,
@@ -36,6 +42,12 @@ from custom_components.railradar.const import (
 )
 
 USER_INPUT = {
+    CONF_NAME: "Test Bridge",
+    CONF_LATITUDE: 48.0,
+    CONF_LONGITUDE: 11.02,
+    CONF_RADIUS: 150.0,
+}
+ENTRY_DATA = {
     CONF_NAME: "Test Bridge",
     CONF_LOCATION: {"latitude": 48.0, "longitude": 11.02, "radius": 150.0},
 }
@@ -59,6 +71,41 @@ def connection_ok():
         yield mock
 
 
+def test_validate_point() -> None:
+    """Raw point values are validated with field-specific error keys."""
+    assert validate_point(48.0, 11.02, 150.0) == {}
+    assert validate_point("48.0", "11.02", "150") == {}
+    assert validate_point("abc", 11.0, 150) == {CONF_LATITUDE: "invalid_latitude"}
+    assert validate_point(None, 11.0, 150) == {CONF_LATITUDE: "invalid_latitude"}
+    assert validate_point(95.0, 11.0, 150) == {CONF_LATITUDE: "invalid_latitude"}
+    assert validate_point(48.0, "abc", 150) == {CONF_LONGITUDE: "invalid_longitude"}
+    assert validate_point(48.0, 200.0, 150) == {CONF_LONGITUDE: "invalid_longitude"}
+    assert validate_point(48.0, 11.0, "abc") == {CONF_RADIUS: "invalid_radius"}
+    assert validate_point(48.0, 11.0, 5) == {CONF_RADIUS: "invalid_radius"}
+    assert validate_point(48.0, 11.0, 5000) == {CONF_RADIUS: "invalid_radius"}
+    assert set(validate_point(100.0, 200.0, 1)) == {
+        CONF_LATITUDE,
+        CONF_LONGITUDE,
+        CONF_RADIUS,
+    }
+
+
+def test_point_schema_has_plain_fields() -> None:
+    """The setup form uses plain number fields and no location picker."""
+    schema = _point_schema(
+        {CONF_NAME: "Bridge", CONF_LATITUDE: 48.0, CONF_LONGITUDE: 11.02, CONF_RADIUS: 150.0}
+    )
+    keys = {str(key) for key in schema.schema}
+    assert keys == {CONF_NAME, CONF_LATITUDE, CONF_LONGITUDE, CONF_RADIUS}
+    validated = schema({CONF_NAME: "Bridge", CONF_LATITUDE: 48.0, CONF_LONGITUDE: 11.02, CONF_RADIUS: 150.0})
+    assert validated[CONF_RADIUS] == 150.0
+    # Schema defaults fill missing fields.
+    defaulted = _point_schema()({CONF_NAME: "Bridge"})
+    assert defaulted[CONF_LATITUDE] == 0.0
+    assert defaulted[CONF_LONGITUDE] == 0.0
+    assert defaulted[CONF_RADIUS] == 150.0
+
+
 async def test_user_flow_creates_entry(hass: HomeAssistant, connection_ok, mock_setup_entry) -> None:
     """The UI flow creates an entry with defaults."""
     result = await hass.config_entries.flow.async_init(
@@ -67,6 +114,8 @@ async def test_user_flow_creates_entry(hass: HomeAssistant, connection_ok, mock_
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
     assert result["errors"] == {}
+    field_names = {str(key) for key in result["data_schema"].schema}
+    assert field_names == {CONF_NAME, CONF_LATITUDE, CONF_LONGITUDE, CONF_RADIUS}
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], USER_INPUT
@@ -74,10 +123,7 @@ async def test_user_flow_creates_entry(hass: HomeAssistant, connection_ok, mock_
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Test Bridge"
     entry = result["result"]
-    assert entry.data == {
-        CONF_NAME: "Test Bridge",
-        CONF_LOCATION: {"latitude": 48.0, "longitude": 11.02, "radius": 150.0},
-    }
+    assert entry.data == ENTRY_DATA
     assert entry.options[CONF_HORIZON_MINUTES] == DEFAULT_HORIZON_MINUTES
     assert entry.options[CONF_LIST_SIZE] == DEFAULT_LIST_SIZE
     assert entry.options[CONF_MAP_RADIUS_KM] == DEFAULT_MAP_RADIUS_KM
@@ -89,59 +135,45 @@ async def test_user_flow_creates_entry(hass: HomeAssistant, connection_ok, mock_
     assert entry.unique_id == "48.0000,11.0200"
 
 
-async def test_user_flow_defaults_radius_when_missing(hass: HomeAssistant, connection_ok, mock_setup_entry) -> None:
-    """A location without radius falls back to 150 m."""
+async def test_user_flow_defaults(hass: HomeAssistant, connection_ok, mock_setup_entry) -> None:
+    """Missing radius falls back to 150 m; form prefills home coordinates."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {
-            CONF_NAME: "Bridge",
-            CONF_LOCATION: {"latitude": 48.0, "longitude": 11.02},
-        },
+        {CONF_NAME: "Bridge", CONF_LATITUDE: 48.0, CONF_LONGITUDE: 11.02},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["result"].data[CONF_LOCATION][CONF_RADIUS] == 150.0
 
 
-async def test_user_flow_rejects_invalid_input(hass: HomeAssistant, connection_ok, mock_setup_entry) -> None:
-    """Invalid name, coordinate/radius and connection errors are shown."""
+async def test_user_flow_invalid_name_and_handler_errors(hass: HomeAssistant, connection_ok, mock_setup_entry) -> None:
+    """Validation errors are returned as form errors."""
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {
-            CONF_NAME: "   ",
-            CONF_LOCATION: {"latitude": 48.0, "longitude": 11.02, "radius": 150.0},
-        },
+        {CONF_NAME: "   ", CONF_LATITUDE: 48.0, CONF_LONGITUDE: 11.02, CONF_RADIUS: 150.0},
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_NAME: "invalid_name"}
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {
-            CONF_NAME: "Bridge",
-            CONF_LOCATION: {"latitude": 48.0, "longitude": 11.02, "radius": 5.0},
-        },
+    # The selector rejects out-of-range values before the handler in real
+    # forms. Calling the step directly still exercises the handler validation.
+    flow = RailRadarConfigFlow()
+    flow.hass = hass
+    flow.context = {"source": config_entries.SOURCE_USER}
+    direct = await flow.async_step_user(
+        {CONF_NAME: "Bridge", CONF_LATITUDE: 95.0, CONF_LONGITUDE: 200.0, CONF_RADIUS: 5.0}
     )
-    assert result["errors"] == {CONF_LOCATION: "invalid_location"}
-
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {
-            CONF_NAME: "Bridge",
-            CONF_LOCATION: {"latitude": 95.0, "longitude": 11.02, "radius": 150.0},
-        },
-    )
-    assert result["errors"] == {CONF_LOCATION: "invalid_location"}
-
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], USER_INPUT
-    )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert direct["type"] is FlowResultType.FORM
+    assert direct["errors"] == {
+        CONF_LATITUDE: "invalid_latitude",
+        CONF_LONGITUDE: "invalid_longitude",
+        CONF_RADIUS: "invalid_radius",
+    }
 
 
 async def test_user_flow_cannot_connect(hass: HomeAssistant, mock_setup_entry) -> None:
@@ -166,7 +198,7 @@ async def test_duplicate_point_aborts(hass: HomeAssistant, connection_ok, mock_s
         domain=DOMAIN,
         title="Existing",
         unique_id="48.0000,11.0200",
-        data=USER_INPUT,
+        data=ENTRY_DATA,
     ).add_to_hass(hass)
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
@@ -230,7 +262,7 @@ async def test_options_flow(hass: HomeAssistant, connection_ok, mock_setup_entry
         domain=DOMAIN,
         title="Test Bridge",
         unique_id="48.0000,11.0200",
-        data=USER_INPUT,
+        data=ENTRY_DATA,
     )
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
@@ -268,7 +300,7 @@ async def test_reconfigure_flow(hass: HomeAssistant, connection_ok, mock_setup_e
         domain=DOMAIN,
         title="Old",
         unique_id="48.0000,11.0200",
-        data=USER_INPUT,
+        data=ENTRY_DATA,
     )
     entry.add_to_hass(hass)
     result = await hass.config_entries.flow.async_init(
@@ -279,10 +311,7 @@ async def test_reconfigure_flow(hass: HomeAssistant, connection_ok, mock_setup_e
     assert result["step_id"] == "reconfigure"
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {
-            CONF_NAME: "New Bridge",
-            CONF_LOCATION: {"latitude": 48.1, "longitude": 11.1, "radius": 200.0},
-        },
+        {CONF_NAME: "New Bridge", CONF_LATITUDE: 48.1, CONF_LONGITUDE: 11.1, CONF_RADIUS: 200.0},
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
@@ -293,6 +322,38 @@ async def test_reconfigure_flow(hass: HomeAssistant, connection_ok, mock_setup_e
         "longitude": 11.1,
         "radius": 200.0,
     }
+
+
+async def test_reconfigure_invalid_input(hass: HomeAssistant, connection_ok, mock_setup_entry) -> None:
+    """Reconfigure shows validation errors and keeps the entry unchanged."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Old",
+        unique_id="48.0000,11.0200",
+        data=ENTRY_DATA,
+    )
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {CONF_NAME: " ", CONF_LATITUDE: 48.0, CONF_LONGITUDE: 11.02, CONF_RADIUS: 150.0},
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_NAME: "invalid_name"}
+    assert entry.title == "Old"
+
+    flow = RailRadarConfigFlow()
+    flow.hass = hass
+    flow.context = {"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+    direct = await flow.async_step_reconfigure(
+        {CONF_NAME: "Valid", CONF_LATITUDE: 95.0, CONF_LONGITUDE: 11.02, CONF_RADIUS: 150.0}
+    )
+    assert direct["type"] is FlowResultType.FORM
+    assert direct["errors"] == {CONF_LATITUDE: "invalid_latitude"}
+    assert entry.title == "Old"
 
 
 async def test_reconfigure_rejects_duplicate(hass: HomeAssistant, connection_ok, mock_setup_entry) -> None:
@@ -310,7 +371,7 @@ async def test_reconfigure_rejects_duplicate(hass: HomeAssistant, connection_ok,
         domain=DOMAIN,
         title="Mine",
         unique_id="48.0000,11.0200",
-        data=USER_INPUT,
+        data=ENTRY_DATA,
     )
     entry.add_to_hass(hass)
     result = await hass.config_entries.flow.async_init(
@@ -319,58 +380,8 @@ async def test_reconfigure_rejects_duplicate(hass: HomeAssistant, connection_ok,
     )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {
-            CONF_NAME: "Mine",
-            CONF_LOCATION: {"latitude": 48.2, "longitude": 11.2, "radius": 150.0},
-        },
+        {CONF_NAME: "Mine", CONF_LATITUDE: 48.2, CONF_LONGITUDE: 11.2, CONF_RADIUS: 150.0},
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
     assert entry.unique_id == "48.0000,11.0200"
-
-
-def test_validate_location_edge_cases(hass: HomeAssistant) -> None:
-    """Malformed location dictionaries are rejected instead of raising."""
-    flow = RailRadarConfigFlow()
-    flow.hass = hass
-    assert flow._validate_location({}) is None
-    assert flow._validate_location({"latitude": "abc", "longitude": 11.0}) is None
-    assert flow._validate_location({"latitude": None, "longitude": 11.0}) is None
-    assert flow._validate_location({"latitude": 48.0, "longitude": 11.0, "radius": 150.0}) == (
-        48.0,
-        11.02 - 0.02,
-        150.0,
-    )
-
-
-async def test_reconfigure_invalid_input(hass: HomeAssistant, connection_ok, mock_setup_entry) -> None:
-    """Reconfigure shows validation errors and keeps the entry unchanged."""
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Old",
-        unique_id="48.0000,11.0200",
-        data=USER_INPUT,
-    )
-    entry.add_to_hass(hass)
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN,
-        context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id},
-    )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {
-            CONF_NAME: " ",
-            CONF_LOCATION: {"latitude": 48.0, "longitude": 11.02, "radius": 150.0},
-        },
-    )
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {CONF_NAME: "invalid_name"}
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {
-            CONF_NAME: "Valid",
-            CONF_LOCATION: {"latitude": 48.0, "longitude": 11.02, "radius": 5.0},
-        },
-    )
-    assert result["errors"] == {CONF_LOCATION: "invalid_location"}
-    assert entry.title == "Old"

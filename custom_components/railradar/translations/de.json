@@ -3,32 +3,42 @@
     "step": {
       "user": {
         "title": "RailRadar-Punkt einrichten",
-        "description": "Wähle den Punkt (zum Beispiel eine Brücke) und den Radius darum. Erkannt wird jeder Zug, dessen Fahrplanstrecke diesen Kreis quert.",
+        "description": "Koordinaten des Punktes (zum Beispiel einer Brücke) und den Erkennungsradius eingeben. Erkannt wird jeder Zug, dessen Fahrplanstrecke diesen Kreis quert.",
         "data": {
           "name": "Name",
-          "location": "Punkt und Erkennungsradius"
+          "latitude": "Breitengrad",
+          "longitude": "Längengrad",
+          "radius": "Erkennungsradius"
         },
         "data_description": {
           "name": "Erscheint als Gerätename, zum Beispiel „Brücke Hauptstraße“.",
-          "location": "Koordinate auf der Karte wählen und den Radius in Metern setzen. Für eine Brücke reichen meist 100–200 m."
+          "latitude": "Breitengrad des Punktes in Dezimalgrad (WGS84), z. B. aus Google Maps oder OpenStreetMap.",
+          "longitude": "Längengrad des Punktes in Dezimalgrad (WGS84).",
+          "radius": "Jede Fahrplanstrecke innerhalb dieser Entfernung zählt. Für eine Brücke reichen meist 100–200 m."
         }
       },
       "reconfigure": {
         "title": "RailRadar-Punkt anpassen",
-        "description": "Name, Koordinate oder Erkennungsradius ändern. Bei geändertem Punkt oder Radius wird der Fahrplanindex neu aufgebaut.",
+        "description": "Koordinaten des Punktes (zum Beispiel einer Brücke) und den Erkennungsradius eingeben. Erkannt wird jeder Zug, dessen Fahrplanstrecke diesen Kreis quert.",
         "data": {
           "name": "Name",
-          "location": "Punkt und Erkennungsradius"
+          "latitude": "Breitengrad",
+          "longitude": "Längengrad",
+          "radius": "Erkennungsradius"
         },
         "data_description": {
-          "name": "Erscheint als Gerätename.",
-          "location": "Neue Koordinate und Radius wählen."
+          "name": "Erscheint als Gerätename, zum Beispiel „Brücke Hauptstraße“.",
+          "latitude": "Breitengrad des Punktes in Dezimalgrad (WGS84), z. B. aus Google Maps oder OpenStreetMap.",
+          "longitude": "Längengrad des Punktes in Dezimalgrad (WGS84).",
+          "radius": "Jede Fahrplanstrecke innerhalb dieser Entfernung zählt. Für eine Brücke reichen meist 100–200 m."
         }
       }
     },
     "error": {
       "invalid_name": "Bitte einen Namen mit 1 bis 80 Zeichen eingeben.",
-      "invalid_location": "Die Koordinate ist ungültig oder der Radius liegt außerhalb von 20–2000 Metern.",
+      "invalid_latitude": "Der Breitengrad muss zwischen -90 und 90 Grad liegen.",
+      "invalid_longitude": "Der Längengrad muss zwischen -180 und 180 Grad liegen.",
+      "invalid_radius": "Der Radius muss zwischen 20 und 2000 Metern liegen.",
       "cannot_connect": "Die öffentliche Fahrplan- oder Echtzeitquelle ist gerade nicht erreichbar. Bitte später erneut versuchen."
     },
     "abort": {
