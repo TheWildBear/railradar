@@ -32,7 +32,7 @@ RailRadar läuft vollständig in Home Assistant. Es gibt kein Backend, keine Dat
 
 | Modul | Verantwortung | Threading |
 |---|---|---|
-| `__init__.py` | Setup/Unload, Aktionen `railradar.refresh` und `railradar.get_passages`, Reload-Listener | Event-Loop |
+| `__init__.py` | Setup/Unload, Aktionen `railradar.refresh` und `railradar.get_passages`, Live-Übernahme von Optionsänderungen (Reload nur bei geändertem Punkt) | Event-Loop |
 | `config_flow.py` | UI-Einrichtung, Optionen, Reconfigure, Verbindungstest | Event-Loop |
 | `feed_manager.py` | Downloads (GTFS-ZIPs, OpenStation), ETag, Cache, Locks, Index-Lebenszyklus | aiohttp im Loop, Dateiarbeit im Executor |
 | `gtfs_static.py` | Streaming-Aufbau des SQLite-Index, Shape- und Fahrtenauswahl | Executor (synchron) |
@@ -58,9 +58,10 @@ RailRadar läuft vollständig in Home Assistant. Es gibt kein Backend, keine Dat
    - **Auto:** OpenBoards mit GTFS-RT-Fallback, nie parallel.
    - **OpenBoards:** nur OpenBoards.
    - **GTFS-RT:** nur der freie Feed, immer im Coordinator-Intervall.
-3. **Berechnung:** `compute_from_index` öffnet den Index read-only, lädt Kalender und aktive Fahrten, wendet Echtzeit an und liefert `Passage`-Objekte sowie `TrainPosition`-Marker.
+3. **Berechnung:** `compute_from_index` öffnet den Index read-only, lädt Kalender und aktive Fahrten, wendet Echtzeit an und liefert `Passage`-Objekte sowie `TrainPosition`-Marker. Züge, deren geschätzte Vorbeifahrt zwischen 30 Sekunden und `recently_passed_minutes` zurückliegt, tragen `passed=True`: Sie landen in `PointData.recently_passed` statt in `upcoming`, und nur kommende Züge werden an `compute_positions` übergeben.
 4. **Zähler:** Der Coordinator zählt, wie viele kommende Züge aus OpenBoards und wie viele aus dem GTFS-RT-Lückenfüller stammen, und wie alt der GTFS-RT-Feed ist.
-5. **Entities:** Der Coordinator benachrichtigt seine Listener. Statische Entitäten schreiben ihren Zustand, GeoLocation-Marker werden hinzugefügt/aktualisiert/entfernt, das Event feuert für alle Züge, deren geschätzte Zeit zwischen dem vorherigen und dem aktuellen Update liegt.
+5. **Optionen live:** Ändert der Nutzer Optionen, ruft der Update-Listener `coordinator.apply_options(entry)` auf und aktualisiert sofort per `async_refresh()` – ohne Entladen/Neuladen der Plattformen. Nur eine Änderung von `entry.data` (Punkt, Radius, Name über „Neu konfigurieren“) führt zu einem Reload mit Index-Neuaufbau.
+6. **Entities:** Der Coordinator benachrichtigt seine Listener. Statische Entitäten schreiben ihren Zustand, GeoLocation-Marker werden hinzugefügt/aktualisiert/entfernt, das Event feuert für alle Züge, deren geschätzte Zeit zwischen dem vorherigen und dem aktuellen Update liegt.
 
 ## SQLite-Index
 

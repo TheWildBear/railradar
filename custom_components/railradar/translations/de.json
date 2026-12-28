@@ -65,7 +65,8 @@
           "openboards_client_id": "DB Client-ID",
           "openboards_api_key": "DB API-Key",
           "clear_openboards_credentials": "Gespeicherte DB-Zugangsdaten löschen",
-          "gtfs_fill_interval_seconds": "GTFS-RT-Lückenfüller-Intervall"
+          "gtfs_fill_interval_seconds": "GTFS-RT-Lückenfüller-Intervall",
+          "recently_passed_minutes": "Durchgefahrene Züge anzeigen für"
         },
         "data_description": {
           "horizon_minutes": "Wie weit voraus nach kommenden Zügen gesucht wird (10–360 Minuten).",
@@ -81,7 +82,8 @@
           "openboards_client_id": "Client-ID aus deiner Anwendung im DB API Marketplace (nicht der Key). Wird im Konfigurationseintrag gespeichert.",
           "openboards_api_key": "DB-Api-Key aus deiner Anwendung im DB API Marketplace. Leer lassen, um den gespeicherten Key zu behalten. Der Key wird im Konfigurationseintrag gespeichert und in der Diagnose geschwärzt. Voraussetzung: OpenBoards im DB API Marketplace abonnieren.",
           "clear_openboards_credentials": "Löscht gespeicherten DB-API-Key und Client-ID. OpenBoards kann danach erst wieder nach Neueingabe genutzt werden.",
-          "gtfs_fill_interval_seconds": "Nur im Hybrid-Modus: wie oft der freie GTFS-RT-Feed als Lückenfüller geladen wird (60–600 s). OpenBoards läuft weiterhin im normalen Aktualisierungsintervall. Kleiner = aktuellere Lücken, mehr Datenvolumen."
+          "gtfs_fill_interval_seconds": "Nur im Hybrid-Modus: wie oft der freie GTFS-RT-Feed als Lückenfüller geladen wird (60–600 s). OpenBoards läuft weiterhin im normalen Aktualisierungsintervall. Kleiner = aktuellere Lücken, mehr Datenvolumen.",
+          "recently_passed_minutes": "Züge bleiben so viele Minuten nach der geschätzten Vorbeifahrt im Attribut „recently_passed“ sichtbar (0–10 min). 0 schaltet das Fenster aus."
         }
       }
     },

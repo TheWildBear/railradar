@@ -3,7 +3,9 @@
 * ``next_train`` - timestamp of the next train plus its full details as
   attributes (used by dashboards and automations).
 * ``upcoming_trains`` - count within the look-ahead window; the ``trains``
-  attribute holds the configured number of next trains for dashboards.
+  attribute holds the configured number of next trains for dashboards and
+  ``recently_passed`` keeps trains visible for a few minutes after their
+  estimated passage (so a train that just rolled by is still identifiable).
 * ``data_status`` - diagnostic sensor showing ``realtime``/``schedule_only``
   and how many upcoming trains came from OpenBoards, from the GTFS-RT gap
   filler, plus feed age and index metadata.
@@ -92,9 +94,13 @@ class RailRadarUpcomingSensor(RailRadarEntity, SensorEntity):
         """Return the next trains as a compact list."""
         data = self.coordinator.data
         shown = data.upcoming[: self.coordinator.list_size]
+        recent = data.recently_passed[-self.coordinator.list_size :]
         return {
             ATTR_TRAINS: [passage.as_dict() for passage in shown],
             ATTR_TOTAL_UPCOMING: len(data.upcoming),
+            "recently_passed": [passage.as_dict() for passage in recent],
+            "recently_passed_total": len(data.recently_passed),
+            "recently_passed_minutes": self.coordinator.recently_passed_minutes,
             ATTR_UPDATED_AT: data.updated_at.isoformat(),
             "list_size": self.coordinator.list_size,
             "horizon_minutes": self.coordinator.horizon_minutes,
@@ -139,6 +145,8 @@ class RailRadarStatusSensor(RailRadarEntity, SensorEntity):
             "index_trip_count": meta.trip_count,
             "index_shape_count": meta.shape_count,
             "upcoming_total": len(data.upcoming),
+            "recently_passed_total": len(data.recently_passed),
+            "recently_passed_minutes": self.coordinator.recently_passed_minutes,
             "map_trains": len(data.map_trains),
             "category_filter": sorted(self.coordinator.categories),
         }

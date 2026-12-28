@@ -2,6 +2,21 @@
 
 Alle nennenswerten Änderungen an RailRadar. Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.4.0] – 2026-12-28
+
+### Hinzugefügt
+
+- **Gerade durchgefahrene Züge:** Der Sensor „Anstehende Züge“ enthält zusätzlich das Attribut `recently_passed` mit Zügen, deren geschätzte Vorbeifahrt zwischen 30 Sekunden und der eingestellten Nachlaufzeit zurückliegt (`passed: true`).
+- Neue Option **„Durchgefahrene Züge anzeigen für“** (0–10 min, Standard 3; 0 schaltet das Fenster aus).
+- `recently_passed_total` und `recently_passed_minutes` am Datenstatus-Sensor sowie Beispiele in der Diagnose.
+- Dashboard-Beispiel und README zeigen „Gerade durchgefahren“ an.
+
+### Geändert
+
+- **Optionen werden live übernommen:** Änderungen an Zeithorizont, Listengröße, Vorlaufzeit, Nachlaufzeit, Kartenradius/-anzahl, Aktualisierungsintervall, Kategorien, Live-Modus, Zugangsdaten und Lückenfüller-Intervall aktualisieren den Coordinator sofort, ohne den Konfigurationseintrag neu zu laden. Entitäten bleiben dadurch verfügbar; die bisherige 10–15-sekündige `unavailable`-Pause beim Speichern entfällt.
+- Ein geänderter Punkt/Radius (Neu konfigurieren) lädt den Eintrag weiterhin neu, da der SQLite-Index neu gebaut werden muss.
+- `next_train`, Binärsensor „Zug naht“ und Kartenmarker berücksichtigen weiterhin nur kommende Züge.
+
 ## [0.3.0] – 2026-12-27
 
 ### Hinzugefügt
@@ -45,6 +60,7 @@ Alle nennenswerten Änderungen an RailRadar. Das Format orientiert sich an [Keep
 - Qualitätsmerkmale: Config/Options/Reconfigure Flow, Diagnostics, Reparaturhinweis bei leerem Korridor, Übersetzungen (en/de), Icons, strikte Typisierung, 67 Tests.
 - Setup-Formular mit einfachen Koordinatenfeldern statt Location-Selector (behebt leeres Formular in der mobilen App).
 
+[0.4.0]: https://github.com/TheWildBear/railradar/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/TheWildBear/railradar/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/TheWildBear/railradar/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/TheWildBear/railradar/releases/tag/v0.1.0

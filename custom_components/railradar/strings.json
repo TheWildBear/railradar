@@ -65,7 +65,8 @@
           "openboards_client_id": "DB Client ID",
           "openboards_api_key": "DB API key",
           "clear_openboards_credentials": "Remove stored DB credentials",
-          "gtfs_fill_interval_seconds": "GTFS-RT gap-fill interval"
+          "gtfs_fill_interval_seconds": "GTFS-RT gap-fill interval",
+          "recently_passed_minutes": "Show passed trains for"
         },
         "data_description": {
           "horizon_minutes": "How far ahead upcoming trains are searched (10–360 minutes).",
@@ -81,7 +82,8 @@
           "openboards_client_id": "Client ID from your DB API Marketplace application (not the key). Stored in the config entry.",
           "openboards_api_key": "DB-Api-Key from your DB API Marketplace application. Leave blank to keep the stored key. The key is stored in the config entry and redacted in diagnostics. Prerequisite: subscribe to OpenBoards in the DB API Marketplace.",
           "clear_openboards_credentials": "Removes both the stored DB API key and Client ID. OpenBoards can then no longer be used until new credentials are entered.",
-          "gtfs_fill_interval_seconds": "Only in hybrid mode: how often the free GTFS-RT feed is loaded as a gap filler (60–600 s). OpenBoards still runs at the normal update interval. Lower = fresher gaps, more data volume."
+          "gtfs_fill_interval_seconds": "Only in hybrid mode: how often the free GTFS-RT feed is loaded as a gap filler (60–600 s). OpenBoards still runs at the normal update interval. Lower = fresher gaps, more data volume.",
+          "recently_passed_minutes": "Trains remain visible in the \"recently_passed\" attribute this many minutes after their estimated passage (0–10 min). 0 disables the window."
         }
       }
     },

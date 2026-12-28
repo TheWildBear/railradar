@@ -58,6 +58,7 @@ from .const import (
     CONF_OPENBOARDS_CLIENT_ID,
     CONF_OPENBOARDS_FALLBACK,
     CONF_RADIUS,
+    CONF_RECENTLY_PASSED_MINUTES,
     CONF_STATIC_REFRESH_DAYS,
     CONF_UPDATE_INTERVAL_SECONDS,
     DEFAULT_APPROACHING_LEAD_MINUTES,
@@ -69,6 +70,7 @@ from .const import (
     DEFAULT_MAP_RADIUS_KM,
     DEFAULT_MAX_MAP_TRAINS,
     DEFAULT_OPENBOARDS_FALLBACK,
+    DEFAULT_RECENTLY_PASSED_MINUTES,
     DEFAULT_STATIC_REFRESH_DAYS,
     DEFAULT_UPDATE_INTERVAL_SECONDS,
     DOMAIN,
@@ -119,6 +121,7 @@ def compute_from_index(
     map_radius_km: float,
     max_map_trains: int,
     rt_feed: RtFeed | None,
+    recently_passed_minutes: float = 0.0,
 ) -> tuple[IndexMeta, list[Passage], list[TrainPosition]]:
     """Read the index and compute upcoming passages and map positions."""
     conn = sqlite3.connect(f"file:{index_path}?mode=ro", uri=True)
@@ -126,11 +129,17 @@ def compute_from_index(
         meta = read_meta(conn)
         calendar = load_calendar(conn)
         passages = compute_passages(
-            conn, now, horizon_minutes, categories, rt_feed, calendar
+            conn,
+            now,
+            horizon_minutes,
+            categories,
+            rt_feed,
+            calendar,
+            past_minutes=recently_passed_minutes,
         )
         positions = compute_positions(
             conn,
-            passages,
+            [passage for passage in passages if not passage.passed],
             now,
             point_lat=latitude,
             point_lon=longitude,
@@ -184,6 +193,11 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
                 CONF_APPROACHING_LEAD_MINUTES, DEFAULT_APPROACHING_LEAD_MINUTES
             )
         )
+        self.recently_passed_minutes = int(
+            options.get(
+                CONF_RECENTLY_PASSED_MINUTES, DEFAULT_RECENTLY_PASSED_MINUTES
+            )
+        )
         self.categories = set(
             options.get(CONF_CATEGORIES, DEFAULT_CATEGORIES)
         )
@@ -211,6 +225,72 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         self._gtfs_fill_failure_logged = False
         self._index_missing_logged = False
         self._previous_upcoming: list[Passage] | None = None
+        # Snapshot of entry.data the coordinator was built with. A change
+        # means the point itself moved and the entry has to reload; pure
+        # options changes are applied live via apply_options().
+        self._data_snapshot = dict(entry.data)
+
+    def options_changed_point(self, entry: ConfigEntry) -> bool:
+        """Return True if entry.data differs from the coordinator's snapshot."""
+        return dict(entry.data) != self._data_snapshot
+
+    def apply_options(self, entry: ConfigEntry) -> None:
+        """Apply changed options without reloading the config entry.
+
+        Entities stay available while the next refresh recomputes passages
+        and map positions with the new settings. A changed point or radius
+        is not handled here because it requires rebuilding the SQLite index;
+        that is done by a full reload in the update listener.
+        """
+        options = {**entry.options}
+        self.horizon_minutes = int(
+            options.get(CONF_HORIZON_MINUTES, DEFAULT_HORIZON_MINUTES)
+        )
+        self.list_size = int(options.get(CONF_LIST_SIZE, DEFAULT_LIST_SIZE))
+        self.map_radius_km = float(
+            options.get(CONF_MAP_RADIUS_KM, DEFAULT_MAP_RADIUS_KM)
+        )
+        self.max_map_trains = int(
+            options.get(CONF_MAX_MAP_TRAINS, DEFAULT_MAX_MAP_TRAINS)
+        )
+        self.approaching_lead_minutes = int(
+            options.get(
+                CONF_APPROACHING_LEAD_MINUTES, DEFAULT_APPROACHING_LEAD_MINUTES
+            )
+        )
+        self.recently_passed_minutes = int(
+            options.get(
+                CONF_RECENTLY_PASSED_MINUTES, DEFAULT_RECENTLY_PASSED_MINUTES
+            )
+        )
+        self.categories = set(options.get(CONF_CATEGORIES, DEFAULT_CATEGORIES))
+        self.static_refresh_days = int(
+            options.get(CONF_STATIC_REFRESH_DAYS, DEFAULT_STATIC_REFRESH_DAYS)
+        )
+        self.live_mode = str(options.get(CONF_LIVE_MODE, DEFAULT_LIVE_MODE))
+        self.openboards_api_key = str(options.get(CONF_OPENBOARDS_API_KEY) or "")
+        self.openboards_client_id = str(
+            options.get(CONF_OPENBOARDS_CLIENT_ID) or ""
+        )
+        self.openboards_fallback = bool(
+            options.get(CONF_OPENBOARDS_FALLBACK, DEFAULT_OPENBOARDS_FALLBACK)
+        )
+        self.gtfs_fill_interval_seconds = int(
+            options.get(
+                CONF_GTFS_FILL_INTERVAL_SECONDS, DEFAULT_GTFS_FILL_INTERVAL_SECONDS
+            )
+        )
+        interval = int(
+            options.get(
+                CONF_UPDATE_INTERVAL_SECONDS, DEFAULT_UPDATE_INTERVAL_SECONDS
+            )
+        )
+        new_interval = timedelta(seconds=interval)
+        if new_interval != self.update_interval:
+            self.update_interval = new_interval
+            # Reschedule the pending timer immediately so a shortened
+            # interval takes effect before the next refresh finishes.
+            self._schedule_refresh()
 
     async def async_initial_setup(self) -> None:
         """Ensure the static index exists before entities are created."""
@@ -517,12 +597,16 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
                     map_radius_km=self.map_radius_km,
                     max_map_trains=self.max_map_trains,
                     rt_feed=rt_feed if rt_ok else None,
+                    recently_passed_minutes=self.recently_passed_minutes,
                 )
             )
         except (sqlite3.Error, OSError, ValueError) as err:
             raise UpdateFailed(f"RailRadar index could not be read: {err}") from err
 
         self._async_update_repairs(meta)
+
+        upcoming = [passage for passage in passages if not passage.passed]
+        recently_passed = [passage for passage in passages if passage.passed]
 
         newly_passed: list[Passage] = []
         if self._previous_upcoming is not None and self.data is not None:
@@ -532,15 +616,15 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
                 # previous and the current coordinator update.
                 if previous_update < old.estimated <= now:
                     newly_passed.append(old)
-        self._previous_upcoming = list(passages)
+        self._previous_upcoming = list(upcoming)
 
         openboards_ids: set[str] = live_stats.get("openboards_trip_ids", set())
         openboards_matched = sum(
-            1 for passage in passages if passage.trip_id in openboards_ids
+            1 for passage in upcoming if passage.trip_id in openboards_ids
         )
         gtfs_fill_matched = sum(
             1
-            for passage in passages
+            for passage in upcoming
             if passage.realtime and passage.trip_id not in openboards_ids
         )
         gtfs_fill_age = (
@@ -550,8 +634,8 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         )
 
         return PointData(
-            upcoming=passages,
-            next_train=passages[0] if passages else None,
+            upcoming=upcoming,
+            next_train=upcoming[0] if upcoming else None,
             map_trains=positions,
             newly_passed=newly_passed,
             index_meta=meta,
@@ -559,6 +643,7 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
             rt_timestamp=rt_feed.timestamp if rt_feed is not None else None,
             rt_error=rt_error,
             rt_source=rt_source,
+            recently_passed=recently_passed,
             openboards_matched=openboards_matched,
             gtfs_fill_matched=gtfs_fill_matched,
             gtfs_fill_age_seconds=gtfs_fill_age,

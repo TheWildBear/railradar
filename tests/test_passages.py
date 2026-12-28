@@ -288,3 +288,35 @@ def test_passages_edge_cases(index_path, rt_feed) -> None:
         assert re_pos is not None and re_pos.bearing is not None
     finally:
         conn.close()
+
+
+def test_recently_passed_window(index_path, rt_feed) -> None:
+    """Trains are kept with passed=True for the configured past window."""
+    conn = sqlite3.connect(index_path)
+    try:
+        # At 07:16:00 UTC the EXTRA train (estimated 07:14:30) passed 90 s ago.
+        now = datetime(2026, 12, 27, 7, 16, 0, tzinfo=UTC)
+        without_past = compute_passages(
+            conn, now, 180, {"regional", "sbahn", "long_distance"}, rt_feed
+        )
+        assert [p.trip_key for p in without_past] == ["rv:T_RE", "fv:T_ICE"]
+        assert all(p.passed is False for p in without_past)
+
+        with_past = compute_passages(
+            conn,
+            now,
+            180,
+            {"regional", "sbahn", "long_distance"},
+            rt_feed,
+            past_minutes=3,
+        )
+        by_key = {p.trip_key: p for p in with_past}
+        assert set(by_key) == {"rv:T_EXTRA", "rv:T_RE", "fv:T_ICE"}
+        assert by_key["rv:T_EXTRA"].passed is True
+        assert by_key["rv:T_EXTRA"].as_dict()["passed"] is True
+        assert by_key["rv:T_RE"].passed is False
+        # The flag survives the position computation: only upcoming trains
+        # are passed into compute_positions by the coordinator.
+        assert with_past[0].trip_key == "rv:T_EXTRA"
+    finally:
+        conn.close()

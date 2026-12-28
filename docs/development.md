@@ -29,7 +29,7 @@ Die Testabhängigkeit zieht Home Assistant 2026.2.3 als Test-Harness. Die Integr
 .venv/bin/python -m compileall -q custom_components/railradar
 ```
 
-Aktueller Stand: **96 Tests, 98 % Abdeckung**, jedes Modul über 95 %, mypy strict und ruff ohne Befunde. Die CI führt dieselben Schritte bei jedem Push und Pull Request aus.
+Aktueller Stand: **101 Tests, 98 % Abdeckung**, jedes Modul über 95 %, mypy strict und ruff ohne Befunde. Die CI führt dieselben Schritte bei jedem Push und Pull Request aus.
 
 ### Testaufbau
 
@@ -38,6 +38,7 @@ Aktueller Stand: **96 Tests, 98 % Abdeckung**, jedes Modul über 95 %, mypy stri
 - `tests/test_rt.py` prüft Protobuf-Parsing, Stop-Delay-Interpolation, Ausfälle und Zeitfelder.
 - `tests/test_passages.py` prüft Vorbeifahrten, Filter, Horizont und Kartenpositionen.
 - `tests/test_openboards.py` prüft Namensauflösung, NeTEx-Parser, Bahnhofsplanung, Tafelmatching, Merge und HTTP-Client inklusive Auth-/Teilfehlern.
+- `tests/test_init.py` prüft unter anderem das `recently_passed`-Fenster, die Live-Übernahme von Optionen ohne Reload und die Erkennung eines geänderten Punkts.
 - `tests/test_live_modes.py` prüft alle Live-Modi im Coordinator: Hybrid-Merge, 180-s-Intervall, Cache-Fallback, Ausfall-/Erholungspfade, Quellenzähler, Diagnose-Schwärzung.
 - `tests/test_config_flow.py` und `tests/test_init.py` nutzen die Home-Assistant-Test-Harness für Config Flow, Optionen, Reconfigure, Setup, Entitäten, Aktionen, Reparaturhinweise, Entladen/Entfernen.
 

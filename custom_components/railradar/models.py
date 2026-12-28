@@ -193,6 +193,9 @@ class Passage:
     data_source: str
     trip: TripRecord
     stop_delays: tuple[int, ...] = ()
+    # True while the train is kept in the "recently passed" window after its
+    # estimated passage; such trains are not "upcoming" anymore.
+    passed: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         """Return a compact, JSON-serialisable representation."""
@@ -212,6 +215,7 @@ class Passage:
             "cancelled": self.cancelled,
             "realtime": self.realtime,
             "data_source": self.data_source,
+            "passed": self.passed,
         }
 
 
@@ -276,6 +280,7 @@ class PointData:
     rt_error: str | None
     updated_at: datetime
     rt_source: str = "gtfs-rt"
+    recently_passed: list[Passage] = field(default_factory=list)
     openboards_matched: int = 0
     gtfs_fill_matched: int = 0
     gtfs_fill_age_seconds: int | None = None

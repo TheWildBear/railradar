@@ -56,6 +56,7 @@ async def async_get_config_entry_diagnostics(
         "gtfs_fill_matched": data.gtfs_fill_matched,
         "gtfs_fill_age_seconds": data.gtfs_fill_age_seconds,
         "upcoming_count": len(data.upcoming),
+        "recently_passed_count": len(data.recently_passed),
         "map_train_count": len(data.map_trains),
         "index": {
             "built_at": meta.built_at,
@@ -66,6 +67,9 @@ async def async_get_config_entry_diagnostics(
         },
         "upcoming_sample": [
             passage.as_dict() for passage in data.upcoming[:10]
+        ],
+        "recently_passed_sample": [
+            passage.as_dict() for passage in data.recently_passed[-5:]
         ],
         "map_sample": [
             train.as_attributes() for train in data.map_trains[:5]

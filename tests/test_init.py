@@ -22,6 +22,7 @@ from custom_components.railradar.const import (
     CONF_MAP_RADIUS_KM,
     CONF_MAX_MAP_TRAINS,
     CONF_NAME,
+    CONF_RECENTLY_PASSED_MINUTES,
     CONF_STATIC_REFRESH_DAYS,
     CONF_UPDATE_INTERVAL_SECONDS,
     DOMAIN,
@@ -363,3 +364,127 @@ async def test_options_reload_listener(hass: HomeAssistant, entry, index_mock, f
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.LOADED
     assert hass.states.get("sensor.test_bridge_upcoming_trains").state == "3"
+
+
+async def test_recently_passed_window_in_sensor(hass: HomeAssistant, entry, index_mock, frozen_time) -> None:
+    """A train that just passed stays visible in the recently_passed list."""
+    coordinator = await _setup(hass, entry)
+    upcoming = hass.states.get("sensor.test_bridge_upcoming_trains")
+    assert upcoming is not None
+    assert upcoming.attributes["recently_passed"] == []
+    assert upcoming.attributes["recently_passed_total"] == 0
+    assert upcoming.attributes["recently_passed_minutes"] == 3
+
+    # 07:16:00 UTC: EXTRA passed at 07:14:30 (90 s ago), RE1 is next.
+    frozen_time.move_to("2026-12-27T07:16:00+00:00")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    upcoming = hass.states.get("sensor.test_bridge_upcoming_trains")
+    next_state = hass.states.get("sensor.test_bridge_next_train")
+    assert upcoming is not None and next_state is not None
+    assert upcoming.state == "2"
+    assert [t["line"] for t in upcoming.attributes["trains"]] == ["RE1", "ICE 99"]
+    recent = upcoming.attributes["recently_passed"]
+    assert len(recent) == 1
+    assert recent[0]["trip_id"] == "rv:T_EXTRA"
+    assert recent[0]["passed"] is True
+    assert upcoming.attributes["recently_passed_total"] == 1
+    assert next_state.attributes["trip_id"] == "rv:T_RE"
+    status = hass.states.get("sensor.test_bridge_data_status")
+    assert status is not None
+    assert status.attributes["recently_passed_total"] == 1
+    assert status.attributes["upcoming_total"] == 2
+
+
+async def test_recently_passed_zero_disables_window(hass: HomeAssistant, entry, index_mock, frozen_time) -> None:
+    """With 0 minutes the recently_passed list is empty and trains disappear after 30 s."""
+    coordinator = await _setup(hass, entry)
+    coordinator.recently_passed_minutes = 0
+    frozen_time.move_to("2026-12-27T07:16:00+00:00")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    upcoming = hass.states.get("sensor.test_bridge_upcoming_trains")
+    assert upcoming is not None
+    assert upcoming.attributes["recently_passed"] == []
+    assert upcoming.state == "2"
+
+
+async def test_options_applied_live_without_reload(hass: HomeAssistant, entry, index_mock, frozen_time) -> None:
+    """Saving options updates the coordinator live instead of reloading."""
+    from unittest.mock import AsyncMock
+
+    coordinator = await _setup(hass, entry)
+    entity_id = "sensor.test_bridge_upcoming_trains"
+    before = hass.states.get(entity_id)
+    assert before is not None
+
+    with patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload_mock:
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {
+                CONF_HORIZON_MINUTES: 180.0,
+                CONF_LIST_SIZE: 1.0,
+                CONF_APPROACHING_LEAD_MINUTES: 5.0,
+                CONF_RECENTLY_PASSED_MINUTES: 4.0,
+                CONF_MAP_RADIUS_KM: 20.0,
+                CONF_MAX_MAP_TRAINS: 10.0,
+                CONF_UPDATE_INTERVAL_SECONDS: 90.0,
+                CONF_STATIC_REFRESH_DAYS: 7.0,
+                CONF_CATEGORIES: ["regional", "sbahn", "long_distance"],
+            },
+        )
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+        reload_mock.assert_not_awaited()
+
+    assert entry.state is ConfigEntryState.LOADED
+    coordinator = entry.runtime_data
+    assert coordinator.list_size == 1
+    assert coordinator.recently_passed_minutes == 4
+    assert coordinator.update_interval.total_seconds() == 90
+    state = hass.states.get(entity_id)
+    assert state is not None
+    # The entity kept its identity and was updated in place.
+    assert state.attributes.get("friendly_name") == before.attributes.get("friendly_name")
+    assert len(state.attributes["trains"]) == 1
+    assert state.attributes["recently_passed_minutes"] == 4
+
+    # Changing categories live removes long-distance trains without a reload.
+    with patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload_mock:
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {
+                CONF_HORIZON_MINUTES: 180.0,
+                CONF_LIST_SIZE: 5.0,
+                CONF_APPROACHING_LEAD_MINUTES: 5.0,
+                CONF_RECENTLY_PASSED_MINUTES: 4.0,
+                CONF_MAP_RADIUS_KM: 20.0,
+                CONF_MAX_MAP_TRAINS: 10.0,
+                CONF_UPDATE_INTERVAL_SECONDS: 90.0,
+                CONF_STATIC_REFRESH_DAYS: 7.0,
+                CONF_CATEGORIES: ["regional"],
+            },
+        )
+        await hass.async_block_till_done()
+        reload_mock.assert_not_awaited()
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "2"
+    assert [t["line"] for t in state.attributes["trains"]] == ["RE1", "RE1"]
+
+
+async def test_point_change_is_detected(hass: HomeAssistant, entry, index_mock, frozen_time) -> None:
+    """A changed point/radius is detected so only that path reloads."""
+    coordinator = await _setup(hass, entry)
+    assert coordinator.options_changed_point(entry) is False
+    original_data = dict(entry.data)
+    hass.config_entries.async_update_entry(
+        entry,
+        data={**entry.data, "location": {"latitude": 48.1, "longitude": 11.1, "radius": 200.0}},
+    )
+    try:
+        assert coordinator.options_changed_point(entry) is True
+    finally:
+        hass.config_entries.async_update_entry(entry, data=original_data)

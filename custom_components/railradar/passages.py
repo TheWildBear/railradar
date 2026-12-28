@@ -58,12 +58,21 @@ def compute_passages(
     categories: set[str],
     rt_feed: RtFeed | None,
     calendar: CalendarData | None = None,
+    past_minutes: float = 0.0,
 ) -> list[Passage]:
-    """Return all non-cancelled passages in the upcoming window."""
+    """Return all non-cancelled passages in the upcoming window.
+
+    Trains whose estimated passage lies between ``now - past_minutes`` and
+    ``now - PASSAGE_GRACE_SECONDS`` are included with ``passed=True`` so the
+    coordinator can show them in the "recently passed" list. ``past_minutes=0``
+    keeps the classic grace-only behaviour.
+    """
     if now.tzinfo is None:
         now = now.replace(tzinfo=UTC)
     now_epoch = now.timestamp()
     horizon_epoch = now_epoch + horizon_minutes * 60
+    upcoming_epoch = now_epoch - PASSAGE_GRACE_SECONDS
+    lower_epoch = upcoming_epoch - max(0.0, float(past_minutes) * 60.0)
     if calendar is None:
         calendar = load_calendar(conn)
     passages: list[Passage] = []
@@ -83,7 +92,7 @@ def compute_passages(
                 continue
             planned_epoch = midnight + trip.pass_secs
             estimated_epoch = midnight + estimated_secs
-            if estimated_epoch < now_epoch - PASSAGE_GRACE_SECONDS:
+            if estimated_epoch < lower_epoch:
                 continue
             if estimated_epoch > horizon_epoch:
                 continue
@@ -113,6 +122,7 @@ def compute_passages(
                     realtime=realtime and rt_feed is not None,
                     data_source=data_source,
                     trip=trip,
+                    passed=estimated_epoch < upcoming_epoch,
                 )
             )
     passages.sort(key=lambda p: (p.estimated, p.line, p.trip_key))

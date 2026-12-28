@@ -34,6 +34,7 @@ from custom_components.railradar.const import (
     CONF_OPENBOARDS_CLIENT_ID,
     CONF_OPENBOARDS_FALLBACK,
     CONF_RADIUS,
+    CONF_RECENTLY_PASSED_MINUTES,
     CONF_STATIC_REFRESH_DAYS,
     CONF_UPDATE_INTERVAL_SECONDS,
     DEFAULT_APPROACHING_LEAD_MINUTES,
@@ -137,6 +138,7 @@ async def test_user_flow_creates_entry(hass: HomeAssistant, connection_ok, mock_
     assert entry.options[CONF_UPDATE_INTERVAL_SECONDS] == DEFAULT_UPDATE_INTERVAL_SECONDS
     assert entry.options[CONF_STATIC_REFRESH_DAYS] == DEFAULT_STATIC_REFRESH_DAYS
     assert entry.options[CONF_APPROACHING_LEAD_MINUTES] == DEFAULT_APPROACHING_LEAD_MINUTES
+    assert entry.options[CONF_RECENTLY_PASSED_MINUTES] == 3
     assert entry.options[CONF_CATEGORIES] == DEFAULT_CATEGORIES
     assert entry.unique_id == "48.0000,11.0200"
 
@@ -280,6 +282,7 @@ async def test_options_flow(hass: HomeAssistant, connection_ok, mock_setup_entry
             CONF_HORIZON_MINUTES: 240.0,
             CONF_LIST_SIZE: 8.0,
             CONF_APPROACHING_LEAD_MINUTES: 10.0,
+            CONF_RECENTLY_PASSED_MINUTES: 6.0,
             CONF_MAP_RADIUS_KM: 12.0,
             CONF_MAX_MAP_TRAINS: 20.0,
             CONF_UPDATE_INTERVAL_SECONDS: 45.0,
@@ -294,6 +297,7 @@ async def test_options_flow(hass: HomeAssistant, connection_ok, mock_setup_entry
         CONF_HORIZON_MINUTES: 240,
         CONF_LIST_SIZE: 8,
         CONF_APPROACHING_LEAD_MINUTES: 10,
+        CONF_RECENTLY_PASSED_MINUTES: 6,
         CONF_MAP_RADIUS_KM: 12.0,
         CONF_MAX_MAP_TRAINS: 20,
         CONF_UPDATE_INTERVAL_SECONDS: 45,

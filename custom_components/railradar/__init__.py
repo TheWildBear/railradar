@@ -14,8 +14,11 @@ Lifecycle overview
     ``sensor``, ``binary_sensor``, ``event`` and ``geo_location``.
 
 ``_async_update_listener``
-    Reloads the entry whenever options or reconfigured data change. Reloading
-    is cheap when the point did not move because the SQLite index is kept.
+    Option changes are applied live to the coordinator (``apply_options``)
+    and trigger a refresh, so entities never go unavailable just because a
+    setting was saved. Only a changed point (reconfigured data: coordinates,
+    radius, name) needs a reload to rebuild the SQLite index; the reconfigure
+    flow reloads the entry itself.
 
 ``async_unload_entry`` / ``async_remove_entry``
     Unload removes dynamic map markers, cancels repair issues and keeps the
@@ -164,8 +167,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the entry when options or reconfigured data change."""
-    await hass.config_entries.async_reload(entry.entry_id)
+    """Apply changed options live; reload only when the point itself changed."""
+    coordinator: RailRadarCoordinator | None = getattr(entry, "runtime_data", None)
+    if coordinator is None or entry.state is not ConfigEntryState.LOADED:
+        return
+    if coordinator.options_changed_point(entry):
+        # The point moved or the radius changed: the corridor index must be
+        # rebuilt. The reconfigure flow schedules the reload itself; nothing
+        # to do here beyond letting that reload happen.
+        return
+    coordinator.apply_options(entry)
+    # Refresh immediately (bypassing the request-refresh debouncer) so a
+    # saved option is visible on the entities right away.
+    await coordinator.async_refresh()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

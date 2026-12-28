@@ -62,6 +62,7 @@ from .const import (
     CONF_OPENBOARDS_CLIENT_ID,
     CONF_OPENBOARDS_FALLBACK,
     CONF_RADIUS,
+    CONF_RECENTLY_PASSED_MINUTES,
     CONF_STATIC_REFRESH_DAYS,
     CONF_UPDATE_INTERVAL_SECONDS,
     DEFAULT_APPROACHING_LEAD_MINUTES,
@@ -74,6 +75,7 @@ from .const import (
     DEFAULT_MAX_MAP_TRAINS,
     DEFAULT_OPENBOARDS_FALLBACK,
     DEFAULT_RADIUS_M,
+    DEFAULT_RECENTLY_PASSED_MINUTES,
     DEFAULT_STATIC_REFRESH_DAYS,
     DEFAULT_UPDATE_INTERVAL_SECONDS,
     DOMAIN,
@@ -86,6 +88,7 @@ from .const import (
     MAX_MAP_RADIUS_KM,
     MAX_MAX_MAP_TRAINS,
     MAX_RADIUS_M,
+    MAX_RECENTLY_PASSED_MINUTES,
     MAX_STATIC_REFRESH_DAYS,
     MAX_UPDATE_INTERVAL_SECONDS,
     MIN_APPROACHING_LEAD_MINUTES,
@@ -95,6 +98,7 @@ from .const import (
     MIN_MAP_RADIUS_KM,
     MIN_MAX_MAP_TRAINS,
     MIN_RADIUS_M,
+    MIN_RECENTLY_PASSED_MINUTES,
     MIN_STATIC_REFRESH_DAYS,
     MIN_UPDATE_INTERVAL_SECONDS,
     VERSION,
@@ -232,6 +236,20 @@ def _options_schema(current: dict[str, Any]) -> vol.Schema:
                 MIN_APPROACHING_LEAD_MINUTES, MAX_APPROACHING_LEAD_MINUTES, 1, "min"
             ),
             vol.Required(
+                CONF_RECENTLY_PASSED_MINUTES,
+                default=int(
+                    current.get(
+                        CONF_RECENTLY_PASSED_MINUTES,
+                        DEFAULT_RECENTLY_PASSED_MINUTES,
+                    )
+                ),
+            ): _number_selector(
+                MIN_RECENTLY_PASSED_MINUTES,
+                MAX_RECENTLY_PASSED_MINUTES,
+                1,
+                "min",
+            ),
+            vol.Required(
                 CONF_MAP_RADIUS_KM,
                 default=float(current.get(CONF_MAP_RADIUS_KM, DEFAULT_MAP_RADIUS_KM)),
             ): _number_selector(
@@ -320,6 +338,7 @@ def _normalize_options(user_input: dict[str, Any]) -> dict[str, Any]:
         CONF_UPDATE_INTERVAL_SECONDS,
         CONF_STATIC_REFRESH_DAYS,
         CONF_GTFS_FILL_INTERVAL_SECONDS,
+        CONF_RECENTLY_PASSED_MINUTES,
     ):
         result[key] = int(result[key])
     result[CONF_MAP_RADIUS_KM] = float(result[CONF_MAP_RADIUS_KM])
@@ -424,6 +443,7 @@ class RailRadarConfigFlow(ConfigFlow, domain=DOMAIN):
                             CONF_HORIZON_MINUTES: DEFAULT_HORIZON_MINUTES,
                             CONF_LIST_SIZE: DEFAULT_LIST_SIZE,
                             CONF_APPROACHING_LEAD_MINUTES: DEFAULT_APPROACHING_LEAD_MINUTES,
+                            CONF_RECENTLY_PASSED_MINUTES: DEFAULT_RECENTLY_PASSED_MINUTES,
                             CONF_MAP_RADIUS_KM: DEFAULT_MAP_RADIUS_KM,
                             CONF_MAX_MAP_TRAINS: DEFAULT_MAX_MAP_TRAINS,
                             CONF_UPDATE_INTERVAL_SECONDS: DEFAULT_UPDATE_INTERVAL_SECONDS,

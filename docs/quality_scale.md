@@ -34,7 +34,7 @@ Legende: ✅ umgesetzt · ➖ nicht anwendbar (begründet) · ⏳ offen
 | Regel | Status | Umsetzung |
 |---|---|---|
 | `action-exceptions` | ✅ | `ServiceValidationError` mit übersetzten Meldungen für unbekannte/nicht geladene Einträge und fehlende Daten. |
-| `config-entry-unloading` | ✅ | Plattformen werden entladen, GeoLocation-Marker und Registry-Einträge entfernt, Reparaturhinweis gelöscht. |
+| `config-entry-unloading` | ✅ | Plattformen werden entladen, GeoLocation-Marker und Registry-Einträge entfernt, Reparaturhinweis gelöscht. Optionen werden ohne Reload live übernommen; nur ein geänderter Punkt lädt neu.|
 | `docs-configuration-parameters` | ✅ | README „Einrichtung“ und `strings.json`/`de.json` beschreiben jede Option. |
 | `docs-installation-parameters` | ✅ | README „Einrichtung“ und Datenbeschreibungen im Flow. |
 | `entity-unavailable` | ✅ | Coordinator-/Entity-Availability; Echtzeitausfälle führen bewusst nur zu `schedule_only`, nicht zu `unavailable`, solange der Fahrplan verfügbar ist. |
@@ -91,8 +91,10 @@ Die Suite unter `tests/` verwendet ausschließlich synthetische GTFS- und GTFS-R
 - Fehlerfälle (Echtzeit weg, Fahrplanaktualisierung fehlgeschlagen, leerer Korridor)
 - DB OpenBoards: Bahnhofsplanung, Linien-/Zeitabgleich, Ausfall-Erkennung, Authentifizierungsfehler, Teilausfälle, OpenStation-NeTEx-Parser (XML und gzip), automatischer Fallback auf GTFS-RT
 - Hybrid: Zusammenführen beider Feeds, Priorität pro Fahrt, Erhalt von GTFS-Gesamtausfahrten, 180-s-Lückenfüller-Intervall, Cache-Fallback, Quellen-Zähler und Ausfall-/Erholungsprotokollierung
+- Durchgefahrene Züge: `recently_passed`-Fenster (Standard 3 min, 0 deaktiviert), `passed`-Flag, Trennung von kommenden Zügen (nächster Zug, Karte, „Zug naht“) und gerade durchgefahrenen Zügen
+- Live-Optionen: Speichern von Optionen aktualisiert den Coordinator ohne Reload (Entitäten bleiben verfügbar); nur eine Änderung von Punkt/Radius lädt den Eintrag neu
 
-Aktueller Stand (27.12.2026): **96 Tests grün, 98 % Gesamtabdeckung**, jedes Modul über 95 % (niedrigstes: `coordinator.py`, `feed_manager.py`, `openstation.py` mit 96 %; `gtfs_static.py` 97 %; `openboards.py` 99 %; `config_flow.py`, `sensor.py`, `binary_sensor.py`, `event.py`, `diagnostics.py`, `const.py` 100 %). Reproduzierbar mit:
+Aktueller Stand (28.12.2026): **101 Tests grün, 98 % Gesamtabdeckung**, jedes Modul über 95 % (niedrigstes: `feed_manager.py`, `openstation.py` mit 96 %; `coordinator.py`, `gtfs_static.py` 97 %; `config_flow.py`, `openboards.py`, `gtfs_rt.py`, `passages.py`, `models.py`, `geo.py`, `geo_location.py` 99 %; `sensor.py`, `binary_sensor.py`, `event.py`, `entity.py`, `diagnostics.py`, `const.py` 100 %). Reproduzierbar mit:
 
 ```bash
 .venv/bin/pytest -q --cov=custom_components.railradar --cov-report=term-missing
