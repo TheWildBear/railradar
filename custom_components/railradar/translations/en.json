@@ -67,7 +67,8 @@
           "clear_openboards_credentials": "Remove stored DB credentials",
           "gtfs_fill_interval_seconds": "GTFS-RT gap-fill interval",
           "recently_passed_minutes": "Show passed trains for",
-          "map_passed_minutes": "Keep passed trains on the map for"
+          "map_passed_minutes": "Keep passed trains on the map for",
+          "map_update_seconds": "Map refresh interval"
         },
         "data_description": {
           "horizon_minutes": "How far ahead upcoming trains are searched (10–360 minutes).",
@@ -85,7 +86,8 @@
           "clear_openboards_credentials": "Removes both the stored DB API key and Client ID. OpenBoards can then no longer be used until new credentials are entered.",
           "gtfs_fill_interval_seconds": "Only in hybrid mode: how often the free GTFS-RT feed is loaded as a gap filler (60–600 s). OpenBoards still runs at the normal update interval. Lower = fresher gaps, more data volume.",
           "recently_passed_minutes": "Trains remain visible in the \"recently_passed\" attribute this many minutes after their estimated passage (0–10 min). 0 disables the window.",
-          "map_passed_minutes": "Passed trains keep their map marker this many minutes after their estimated passage, as long as they are inside the map radius and not yet at their destination (0–30 min). 0 removes markers right after the passage. Upcoming trains always take priority over passed markers."
+          "map_passed_minutes": "Passed trains keep their map marker this many minutes after their estimated passage, as long as they are inside the map radius and not yet at their destination (0–30 min). 0 removes markers right after the passage. Upcoming trains always take priority over passed markers.",
+          "map_update_seconds": "Local interpolation of map markers between data refreshes: 0 disables it, 1–60 seconds is the range (default 10 s). No additional network requests are made; only the geo_location markers move more smoothly."
         }
       }
     },

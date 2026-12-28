@@ -239,6 +239,7 @@ def compute_positions(
     map_radius_km: float,
     max_trains: int,
     rt_feed: RtFeed | None = None,
+    shape_cache: dict[str, ShapeRecord | None] | None = None,
 ) -> list[TrainPosition]:
     """Compute positions for upcoming and recently passed trains.
 
@@ -249,15 +250,20 @@ def compute_positions(
     if map_radius_km <= 0 or max_trains <= 0:
         return []
     positions: list[TrainPosition] = []
-    shape_cache: dict[str, ShapeRecord | None] = {}
+    # ``shape_cache`` can be shared across calls: the map ticker passes the
+    # coordinator's cache so shapes survive between data refreshes and only
+    # newly needed shapes are read from SQLite.
+    cache: dict[str, ShapeRecord | None] = (
+        shape_cache if shape_cache is not None else {}
+    )
     for passage in passages:
         shape_id = passage.trip.shape_id
-        if shape_id not in shape_cache:
+        if shape_id not in cache:
             row = conn.execute(
                 "SELECT data FROM shapes WHERE shape_id = ?", (shape_id,)
             ).fetchone()
             if row is None:
-                shape_cache[shape_id] = None
+                cache[shape_id] = None
             else:
                 import json
 
@@ -265,7 +271,7 @@ def compute_positions(
                 c = data["crossing"]
                 from .models import Crossing
 
-                shape_cache[shape_id] = ShapeRecord(
+                cache[shape_id] = ShapeRecord(
                     shape_id=shape_id,
                     points=tuple(
                         (float(p[0]), float(p[1]), float(p[2])) for p in data["points"]
@@ -277,7 +283,7 @@ def compute_positions(
                         bearing=c["bearing"],
                     ),
                 )
-        shape = shape_cache[shape_id]
+        shape = cache[shape_id]
         if shape is None:
             continue
         position = compute_map_position(

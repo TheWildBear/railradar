@@ -162,6 +162,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Local marker interpolation between data refreshes (no network I/O).
+    coordinator.async_start_map_timer()
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
 
@@ -184,6 +186,9 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry and clean up its dynamic map entities."""
+    coordinator: RailRadarCoordinator | None = getattr(entry, "runtime_data", None)
+    if coordinator is not None:
+        coordinator.async_stop_map_timer()
     domain_data = hass.data.get(DOMAIN, {})
     geo_manager = domain_data.get("geo_managers", {}).pop(entry.entry_id, None)
     if geo_manager is not None:

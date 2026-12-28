@@ -2,6 +2,21 @@
 
 Alle nennenswerten Änderungen an RailRadar. Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.5.0] – 2026-12-28
+
+### Hinzugefügt
+
+- **Lokale Kartenaktualisierung:** Kartenmarker werden zwischen den Datenabrufen entlang der Strecke neu interpoliert – ohne zusätzliche Netzwerkanfragen.
+- Neue Option **„Kartenaktualisierung“** (`map_update_seconds`): 0–60 s, **Standard 10 s**; `0` schaltet die Zwischenaktualisierung aus.
+- Shape-Cache im Coordinator: Der Tick liest nur neu benötigte Shapes aus SQLite; keine Passagen-, Sensor- oder Event-Neuberechnung.
+- Datenstatus-Attribut `map_update_seconds` (über den Coordinator/Optionswert abrufbar; `map_passed_minutes` bleibt).
+
+### Geändert
+
+- Marker werden nur geschrieben, wenn sich Position, Name, Distanz oder Attribute geändert haben (stehende Züge erzeugen keine Updates).
+- Der Karten-Timer wird beim Unload beendet und bei Änderungen von `map_update_seconds` live neu geplant.
+- Hinweis in der Doku: Viele Marker-Bewegungen erzeugen Recorder-/History-Einträge; `geo_location` ggf. im Recorder ausschließen.
+
 ## [0.4.1] – 2026-12-28
 
 ### Hinzugefügt
@@ -73,6 +88,7 @@ Alle nennenswerten Änderungen an RailRadar. Das Format orientiert sich an [Keep
 - Qualitätsmerkmale: Config/Options/Reconfigure Flow, Diagnostics, Reparaturhinweis bei leerem Korridor, Übersetzungen (en/de), Icons, strikte Typisierung, 67 Tests.
 - Setup-Formular mit einfachen Koordinatenfeldern statt Location-Selector (behebt leeres Formular in der mobilen App).
 
+[0.5.0]: https://github.com/TheWildBear/railradar/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/TheWildBear/railradar/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/TheWildBear/railradar/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/TheWildBear/railradar/compare/v0.2.0...v0.3.0

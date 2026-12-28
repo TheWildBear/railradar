@@ -93,8 +93,9 @@ Die Suite unter `tests/` verwendet ausschließlich synthetische GTFS- und GTFS-R
 - Hybrid: Zusammenführen beider Feeds, Priorität pro Fahrt, Erhalt von GTFS-Gesamtausfahrten, 180-s-Lückenfüller-Intervall, Cache-Fallback, Quellen-Zähler und Ausfall-/Erholungsprotokollierung
 - Durchgefahrene Züge: `recently_passed`-Fenster (Standard 3 min, 0 deaktiviert) und separates Karten-Nachlauf-Fenster `map_passed_minutes` (Standard 10 min, 0–30, 0 deaktiviert), `passed`-Flag, `train_status: passed`, Vorrang kommender vor durchgefahrenen Markern, Trennung von kommenden Zügen (nächster Zug, „Zug naht“) und durchgefahrenen Zügen
 - Live-Optionen: Speichern von Optionen aktualisiert den Coordinator ohne Reload (Entitäten bleiben verfügbar); nur eine Änderung von Punkt/Radius lädt den Eintrag neu
+- Karten-Tick: lokale Marker-Interpolation alle 10 s (einstellbar 0–60 s) ohne Netzwerkzugriffe, Shape-Cache, keine Schreibvorgänge für unveränderte Marker, sauberes Beenden beim Unload und Neuplanung bei Optionsänderungen
 
-Aktueller Stand (28.12.2026): **106 Tests grün, 98 % Gesamtabdeckung**, jedes Modul über 95 % (niedrigstes: `feed_manager.py`, `openstation.py` mit 96 %; `coordinator.py`, `gtfs_static.py` 97 %; `config_flow.py`, `openboards.py`, `gtfs_rt.py`, `passages.py`, `models.py`, `geo.py`, `geo_location.py` 99 %; `sensor.py`, `binary_sensor.py`, `event.py`, `entity.py`, `diagnostics.py`, `const.py` 100 %). Reproduzierbar mit:
+Aktueller Stand (28.12.2026): **109 Tests grün, 98 % Gesamtabdeckung**, jedes Modul mindestens 95 % (`coordinator.py` 95 %; `feed_manager.py`, `openstation.py` 96 %; `gtfs_static.py` 97 %; `config_flow.py`, `openboards.py`, `gtfs_rt.py`, `passages.py`, `models.py`, `geo.py`, `geo_location.py` 99 %; `sensor.py`, `binary_sensor.py`, `event.py`, `entity.py`, `diagnostics.py`, `const.py` 100 %). Reproduzierbar mit:
 
 ```bash
 .venv/bin/pytest -q --cov=custom_components.railradar --cov-report=term-missing

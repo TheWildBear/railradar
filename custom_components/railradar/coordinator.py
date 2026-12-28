@@ -27,8 +27,10 @@ on the event loop.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sqlite3
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -39,6 +41,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -54,6 +57,7 @@ from .const import (
     CONF_LONGITUDE,
     CONF_MAP_PASSED_MINUTES,
     CONF_MAP_RADIUS_KM,
+    CONF_MAP_UPDATE_SECONDS,
     CONF_MAX_MAP_TRAINS,
     CONF_OPENBOARDS_API_KEY,
     CONF_OPENBOARDS_CLIENT_ID,
@@ -70,6 +74,7 @@ from .const import (
     DEFAULT_LIVE_MODE,
     DEFAULT_MAP_PASSED_MINUTES,
     DEFAULT_MAP_RADIUS_KM,
+    DEFAULT_MAP_UPDATE_SECONDS,
     DEFAULT_MAX_MAP_TRAINS,
     DEFAULT_OPENBOARDS_FALLBACK,
     DEFAULT_RECENTLY_PASSED_MINUTES,
@@ -85,7 +90,7 @@ from .const import (
 from .feed_manager import FeedManager
 from .gtfs_rt import parse_feed
 from .gtfs_static import load_calendar, read_meta
-from .models import IndexMeta, Passage, PointData, RtFeed, TrainPosition
+from .models import IndexMeta, Passage, PointData, RtFeed, ShapeRecord, TrainPosition
 from .openboards import (
     OpenBoardsAuthError,
     OpenBoardsClient,
@@ -125,6 +130,7 @@ def compute_from_index(
     rt_feed: RtFeed | None,
     recently_passed_minutes: float = 0.0,
     map_passed_minutes: float = 0.0,
+    shape_cache: dict[str, ShapeRecord | None] | None = None,
 ) -> tuple[IndexMeta, list[Passage], list[TrainPosition]]:
     """Read the index and compute upcoming passages and map positions.
 
@@ -162,10 +168,57 @@ def compute_from_index(
             map_radius_km=map_radius_km,
             max_trains=max_map_trains,
             rt_feed=rt_feed,
+            shape_cache=shape_cache,
         )
     finally:
         conn.close()
     return meta, passages, positions
+
+
+def compute_tick_positions(
+    index_path: Path,
+    passages: list[Passage],
+    shape_cache: dict[str, ShapeRecord | None],
+    now: datetime,
+    *,
+    latitude: float,
+    longitude: float,
+    map_radius_km: float,
+    max_map_trains: int,
+    map_passed_minutes: float,
+    rt_feed: RtFeed | None,
+) -> list[TrainPosition]:
+    """Recompute map positions between data refreshes without any network access.
+
+    Only local interpolation runs here: passages from the last refresh are
+    filtered to the current map time window and evaluated at ``now``. Shapes
+    come from the coordinator's in-memory cache; only shapes that appeared in
+    the meantime are read from SQLite. No HTTP request and no full passage
+    recomputation happens in a map tick.
+    """
+    if map_radius_km <= 0 or max_map_trains <= 0:
+        return []
+    floor = now.timestamp() - PASSAGE_GRACE_SECONDS - max(0.0, map_passed_minutes) * 60.0
+    candidates = [
+        passage for passage in passages if passage.estimated.timestamp() >= floor
+    ]
+    if not candidates:
+        return []
+    conn = sqlite3.connect(f"file:{index_path}?mode=ro", uri=True)
+    try:
+        return compute_positions(
+            conn,
+            candidates,
+            now,
+            point_lat=latitude,
+            point_lon=longitude,
+            map_radius_km=map_radius_km,
+            max_trains=max_map_trains,
+            rt_feed=rt_feed,
+            shape_cache=shape_cache,
+        )
+    finally:
+        conn.close()
 
 
 class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
@@ -217,6 +270,9 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         self.map_passed_minutes = int(
             options.get(CONF_MAP_PASSED_MINUTES, DEFAULT_MAP_PASSED_MINUTES)
         )
+        self.map_update_seconds = int(
+            options.get(CONF_MAP_UPDATE_SECONDS, DEFAULT_MAP_UPDATE_SECONDS)
+        )
         self.categories = set(
             options.get(CONF_CATEGORIES, DEFAULT_CATEGORIES)
         )
@@ -248,6 +304,87 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         # means the point itself moved and the entry has to reload; pure
         # options changes are applied live via apply_options().
         self._data_snapshot = dict(entry.data)
+
+        # Local map interpolation between data refreshes (no network I/O).
+        self._map_listeners: list[Callable[[], None]] = []
+        self._map_unsub: Callable[[], None] | None = None
+        self._map_timer_started = False
+        self._map_tick_lock = asyncio.Lock()
+        self._map_passages: list[Passage] = []
+        self._map_shape_cache: dict[str, ShapeRecord | None] = {}
+        self._map_rt_feed: RtFeed | None = None
+
+    def async_add_map_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """Register a callback for map-position-only updates (ticks)."""
+        self._map_listeners.append(listener)
+
+        def _unsubscribe() -> None:
+            if listener in self._map_listeners:
+                self._map_listeners.remove(listener)
+
+        return _unsubscribe
+
+    def _cancel_map_timer(self) -> None:
+        if self._map_unsub is not None:
+            self._map_unsub()
+            self._map_unsub = None
+
+    def _reschedule_map_timer(self) -> None:
+        """(Re)arm or cancel the local map tick timer from current options."""
+        self._cancel_map_timer()
+        if not self._map_timer_started or self.map_update_seconds <= 0:
+            return
+        self._map_unsub = async_track_time_interval(
+            self.hass,
+            self._async_map_tick,
+            timedelta(seconds=self.map_update_seconds),
+            name=f"{DOMAIN} map tick {self.entry.entry_id}",
+        )
+
+    def async_start_map_timer(self) -> None:
+        """Start periodic local marker interpolation after initial refresh."""
+        self._map_timer_started = True
+        self._reschedule_map_timer()
+
+    def async_stop_map_timer(self) -> None:
+        """Stop the local map tick timer (called on unload)."""
+        self._map_timer_started = False
+        self._cancel_map_timer()
+
+    async def _async_map_tick(self, now: datetime) -> None:
+        """Move map markers between data refreshes using cached geometry."""
+        if self._map_tick_lock.locked() or self.map_update_seconds <= 0:
+            return
+        async with self._map_tick_lock:
+            if self.data is None or not self._map_passages:
+                return
+            passages = list(self._map_passages)
+            shape_cache = self._map_shape_cache
+            rt_feed = self._map_rt_feed
+            tick_now = dt_util.utcnow()
+            try:
+                positions = await self.hass.async_add_executor_job(
+                    lambda: compute_tick_positions(
+                        self.index_path,
+                        passages,
+                        shape_cache,
+                        tick_now,
+                        latitude=self.latitude,
+                        longitude=self.longitude,
+                        map_radius_km=self.map_radius_km,
+                        max_map_trains=self.max_map_trains,
+                        map_passed_minutes=self.map_passed_minutes,
+                        rt_feed=rt_feed,
+                    )
+                )
+            except (sqlite3.Error, OSError, ValueError) as err:
+                _LOGGER.debug("RailRadar map tick failed: %s", err)
+                return
+            if self.data is None:
+                return
+            self.data.map_trains = positions
+            for listener in list(self._map_listeners):
+                listener()
 
     def options_changed_point(self, entry: ConfigEntry) -> bool:
         """Return True if entry.data differs from the coordinator's snapshot."""
@@ -285,6 +422,12 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         self.map_passed_minutes = int(
             options.get(CONF_MAP_PASSED_MINUTES, DEFAULT_MAP_PASSED_MINUTES)
         )
+        old_map_update_seconds = self.map_update_seconds
+        self.map_update_seconds = int(
+            options.get(CONF_MAP_UPDATE_SECONDS, DEFAULT_MAP_UPDATE_SECONDS)
+        )
+        if self.map_update_seconds != old_map_update_seconds and self._map_timer_started:
+            self._reschedule_map_timer()
         self.categories = set(options.get(CONF_CATEGORIES, DEFAULT_CATEGORIES))
         self.static_refresh_days = int(
             options.get(CONF_STATIC_REFRESH_DAYS, DEFAULT_STATIC_REFRESH_DAYS)
@@ -607,6 +750,7 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         rt_ok = rt_feed is not None
         self._log_rt_state(rt_ok, rt_error)
 
+        shape_cache: dict[str, ShapeRecord | None] = {}
         try:
             meta, passages, positions = await self.hass.async_add_executor_job(
                 lambda: compute_from_index(
@@ -621,10 +765,15 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
                     rt_feed=rt_feed if rt_ok else None,
                     recently_passed_minutes=self.recently_passed_minutes,
                     map_passed_minutes=self.map_passed_minutes,
+                    shape_cache=shape_cache,
                 )
             )
         except (sqlite3.Error, OSError, ValueError) as err:
             raise UpdateFailed(f"RailRadar index could not be read: {err}") from err
+        # Cache the inputs needed for local map ticks between refreshes.
+        self._map_passages = list(passages)
+        self._map_shape_cache = shape_cache
+        self._map_rt_feed = rt_feed if rt_ok else None
 
         self._async_update_repairs(meta)
 

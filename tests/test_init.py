@@ -21,6 +21,7 @@ from custom_components.railradar.const import (
     CONF_LOCATION,
     CONF_MAP_PASSED_MINUTES,
     CONF_MAP_RADIUS_KM,
+    CONF_MAP_UPDATE_SECONDS,
     CONF_MAX_MAP_TRAINS,
     CONF_NAME,
     CONF_RECENTLY_PASSED_MINUTES,
@@ -276,7 +277,8 @@ async def test_repair_issue_for_empty_index(hass: HomeAssistant, entry, gtfs_zip
 
 async def test_unload_and_remove_cleanup(hass: HomeAssistant, entry, index_mock, frozen_time) -> None:
     """Unloading removes markers; removing the entry removes the index."""
-    await _setup(hass, entry)
+    coordinator = await _setup(hass, entry)
+    assert coordinator._map_unsub is not None
     geo_before = [
         state for state in hass.states.async_all("geo_location") if state.attributes.get("source") == DOMAIN
     ]
@@ -284,6 +286,7 @@ async def test_unload_and_remove_cleanup(hass: HomeAssistant, entry, index_mock,
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+    assert coordinator._map_unsub is None
     assert entry.state is ConfigEntryState.NOT_LOADED
     geo_after = [
         state for state in hass.states.async_all("geo_location") if state.attributes.get("source") == DOMAIN
@@ -575,3 +578,176 @@ async def test_map_marker_ends_at_destination(hass: HomeAssistant, entry, index_
     await hass.async_block_till_done()
     markers = _map_states(hass)
     assert "rv:T_EXTRA" not in markers
+
+
+async def _fire_tick(hass: HomeAssistant, frozen_time, when: str) -> None:
+    """Advance the frozen clock and fire due HA interval timers.
+
+    The freezegun clock provides the callback's ``utcnow()``; the firing
+    timestamp is slightly in the future so asyncio timers scheduled with
+    ``loop.time()`` (which freezegun does not advance) are considered due.
+    """
+    from datetime import datetime, timedelta
+
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    frozen_time.move_to(when)
+    async_fire_time_changed(
+        hass, datetime.fromisoformat(when) + timedelta(seconds=1)
+    )
+    # The interval listener runs the tick as a background task; wait for it
+    # and for its executor job.
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_map_tick_moves_markers_without_data_refresh(
+    hass: HomeAssistant, entry, index_mock, frozen_time
+) -> None:
+    """The local map tick updates marker positions without touching sensors or network."""
+    coordinator = await _setup(hass, entry)
+    assert coordinator.map_update_seconds == 10
+    assert coordinator._map_unsub is not None
+
+    marker_entity_id = next(
+        state.entity_id
+        for state in hass.states.async_all("geo_location")
+        if state.attributes.get("source") == DOMAIN
+        and state.attributes.get("trip_id") == "rv:T_RE"
+    )
+    before = hass.states.get(marker_entity_id)
+    assert before is not None
+    sensor_before = hass.states.get("sensor.test_bridge_upcoming_trains")
+    updated_at = coordinator.data.updated_at
+    fetch_calls = 0
+
+    async def counted_rt(self):
+        nonlocal fetch_calls
+        fetch_calls += 1
+        return coordinator._rt_feed, None
+
+    with patch.object(RailRadarCoordinator, "_async_fetch_rt", counted_rt):
+        # T_RE dwells at B until 08:10:20 local (07:10:20 UTC); use a time
+        # while it is actually moving between B and C.
+        await _fire_tick(hass, frozen_time, "2026-12-27T07:10:40+00:00")
+        after = hass.states.get(marker_entity_id)
+        assert after is not None
+        # No network fetch and no full coordinator refresh happened.
+        assert fetch_calls == 0
+        assert coordinator.data.updated_at == updated_at
+        sensor_after = hass.states.get("sensor.test_bridge_upcoming_trains")
+        assert sensor_after is not None
+        assert sensor_after.last_updated == sensor_before.last_updated
+        # The marker entity kept its ID and moved along the route.
+        assert after.entity_id == before.entity_id
+        assert after.attributes["latitude"] != before.attributes["latitude"] or (
+            after.attributes["longitude"] != before.attributes["longitude"]
+        )
+        assert after.attributes["gps"] is False
+        first_lat = after.attributes["latitude"]
+        first_lon = after.attributes["longitude"]
+
+        await _fire_tick(hass, frozen_time, "2026-12-27T07:10:50+00:00")
+        second = hass.states.get(marker_entity_id)
+        assert second is not None
+        assert (second.attributes["latitude"], second.attributes["longitude"]) != (
+            first_lat,
+            first_lon,
+        )
+        assert fetch_calls == 0
+        assert coordinator.data.updated_at == updated_at
+        # Still exactly the same number of markers (no duplicates).
+        markers = [
+            state
+            for state in hass.states.async_all("geo_location")
+            if state.attributes.get("source") == DOMAIN
+        ]
+        assert len(markers) == 2
+
+
+async def test_map_tick_option_zero_and_reschedule(
+    hass: HomeAssistant, entry, index_mock, frozen_time
+) -> None:
+    """Map update interval can be disabled and changed live without reload."""
+    from unittest.mock import AsyncMock
+
+    coordinator = await _setup(hass, entry)
+    marker_entity_id = next(
+        state.entity_id
+        for state in hass.states.async_all("geo_location")
+        if state.attributes.get("source") == DOMAIN
+        and state.attributes.get("trip_id") == "rv:T_RE"
+    )
+    base_options = {
+        CONF_HORIZON_MINUTES: 180.0,
+        CONF_LIST_SIZE: 5.0,
+        CONF_APPROACHING_LEAD_MINUTES: 5.0,
+        CONF_RECENTLY_PASSED_MINUTES: 3.0,
+        CONF_MAP_PASSED_MINUTES: 10.0,
+        CONF_MAP_UPDATE_SECONDS: 10.0,
+        CONF_MAP_RADIUS_KM: 20.0,
+        CONF_MAX_MAP_TRAINS: 10.0,
+        CONF_UPDATE_INTERVAL_SECONDS: 60.0,
+        CONF_STATIC_REFRESH_DAYS: 7.0,
+        CONF_CATEGORIES: ["regional", "sbahn", "long_distance"],
+    }
+    with patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload_mock:
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {**base_options, CONF_MAP_UPDATE_SECONDS: 0.0}
+        )
+        await hass.async_block_till_done()
+        reload_mock.assert_not_awaited()
+    assert coordinator.map_update_seconds == 0
+    assert coordinator._map_unsub is None
+
+    before = hass.states.get(marker_entity_id)
+    assert before is not None
+    await _fire_tick(hass, frozen_time, "2026-12-27T07:10:40+00:00")
+    still = hass.states.get(marker_entity_id)
+    assert still is not None
+    assert (still.attributes["latitude"], still.attributes["longitude"]) == (
+        before.attributes["latitude"],
+        before.attributes["longitude"],
+    )
+
+    # Re-enable with a 5 second interval: the timer is rescheduled live.
+    with patch.object(hass.config_entries, "async_reload", AsyncMock()):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {**base_options, CONF_MAP_UPDATE_SECONDS: 5.0}
+        )
+        await hass.async_block_till_done()
+    assert coordinator.map_update_seconds == 5
+    assert coordinator._map_unsub is not None
+    await _fire_tick(hass, frozen_time, "2026-12-27T07:10:50+00:00")
+    moved = hass.states.get(marker_entity_id)
+    assert moved is not None
+    assert (moved.attributes["latitude"], moved.attributes["longitude"]) != (
+        still.attributes["latitude"],
+        still.attributes["longitude"],
+    )
+
+
+async def test_map_tick_skips_unchanged_markers(
+    hass: HomeAssistant, entry, index_mock, frozen_time
+) -> None:
+    """A stationary marker is not rewritten by map ticks."""
+    await _setup(hass, entry)
+    manager = hass.data[DOMAIN]["geo_managers"][entry.entry_id]
+    marker = next(
+        entity
+        for entity in manager._entities.values()
+        if entity._train.passage.trip_key == "rv:T_RE"
+    )
+    assert marker.update_from_train(marker._train) is False
+    changed = marker._train
+    from dataclasses import replace as dc_replace
+
+    moved = dc_replace(
+        changed,
+        passage=changed.passage,
+        latitude=changed.latitude + 0.0001,
+    )
+    assert marker.update_from_train(moved) is True
+    assert marker.update_from_train(moved) is False

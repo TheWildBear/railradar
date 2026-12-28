@@ -8,8 +8,12 @@ a geolocation *source*. RailRadar uses the second approach: every marker has
 Entity lifecycle
 ----------------
 * The coordinator update listener adds a marker for each entry in
-  ``PointData.map_trains``.
-* Existing markers are updated in place (name, coordinates, attributes).
+  ``PointData.map_trains``. The coordinator's local map ticker calls the same
+  handler between full data refreshes, so markers move smoothly along their
+  route without additional network requests.
+* Existing markers are updated in place (name, coordinates, attributes) and
+  only written when something actually changed (stationary trains cause no
+  state updates).
 * Markers that left the map radius or finished their trip are removed via
   ``async_remove(force_remove=True)`` and also deleted from the entity
   registry, so no unavailable leftovers accumulate.
@@ -62,12 +66,14 @@ class RailRadarGeoManager:
         self._entities: dict[str, RailRadarTrainMarker] = {}
         self._add_entities: AddEntitiesCallback | None = None
         self._unsub: Callable[[], None] | None = None
+        self._unsub_map: Callable[[], None] | None = None
         self._stopped = False
 
     async def async_start(self, async_add_entities: AddEntitiesCallback) -> None:
-        """Start listening for coordinator updates."""
+        """Start listening for coordinator updates and map ticks."""
         self._add_entities = async_add_entities
         self._unsub = self.coordinator.async_add_listener(self._handle_update)
+        self._unsub_map = self.coordinator.async_add_map_listener(self._handle_update)
         if self.coordinator.data is not None:
             self._handle_update()
 
@@ -77,6 +83,9 @@ class RailRadarGeoManager:
         if self._unsub is not None:
             self._unsub()
             self._unsub = None
+        if self._unsub_map is not None:
+            self._unsub_map()
+            self._unsub_map = None
         entities = list(self._entities.values())
         self._entities.clear()
         for entity in entities:
@@ -105,8 +114,7 @@ class RailRadarGeoManager:
                 entity = RailRadarTrainMarker(self.coordinator, train)
                 self._entities[key] = entity
                 new_entities.append(entity)
-            else:
-                existing.update_from_train(train)
+            elif existing.update_from_train(train):
                 existing.async_write_ha_state()
         if new_entities:
             self._add_entities(new_entities)
@@ -137,19 +145,29 @@ class RailRadarTrainMarker(GeolocationEvent):
         self._attr_name = f"{train.passage.line} → {train.passage.destination}"
         self.update_from_train(train)
 
-    def update_from_train(self, train: TrainPosition) -> None:
-        """Copy a new position and attributes to the entity."""
-        self._train = train
-        self._attr_name = f"{train.passage.line} → {train.passage.destination}"
-        self._attr_latitude = train.latitude
-        self._attr_longitude = train.longitude
+    def update_from_train(self, train: TrainPosition) -> bool:
+        """Copy a new position and attributes; return True when anything changed."""
+        name = f"{train.passage.line} → {train.passage.destination}"
         home_lat = self.coordinator.hass.config.latitude
         home_lon = self.coordinator.hass.config.longitude
-        self._attr_distance = round(
+        distance = round(
             haversine_m(home_lat, home_lon, train.latitude, train.longitude) / 1000.0,
             2,
         )
         attrs = train.as_attributes()
         attrs.pop("latitude", None)
         attrs.pop("longitude", None)
+        changed = (
+            self._attr_name != name
+            or self._attr_latitude != train.latitude
+            or self._attr_longitude != train.longitude
+            or self._attr_distance != distance
+            or self._attr_extra_state_attributes != attrs
+        )
+        self._train = train
+        self._attr_name = name
+        self._attr_latitude = train.latitude
+        self._attr_longitude = train.longitude
+        self._attr_distance = distance
         self._attr_extra_state_attributes = attrs
+        return changed
