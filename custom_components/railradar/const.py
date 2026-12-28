@@ -32,7 +32,7 @@ from typing import Final
 
 DOMAIN: Final = "railradar"
 NAME: Final = "RailRadar"
-VERSION: Final = "0.4.0"
+VERSION: Final = "0.4.1"
 
 # Data sources (all public, no API key required).
 GTFS_FEEDS: Final = {
@@ -92,6 +92,7 @@ CONF_MAP_RADIUS_KM: Final = "map_radius_km"
 CONF_MAX_MAP_TRAINS: Final = "max_map_trains"
 CONF_APPROACHING_LEAD_MINUTES: Final = "approaching_lead_minutes"
 CONF_RECENTLY_PASSED_MINUTES: Final = "recently_passed_minutes"
+CONF_MAP_PASSED_MINUTES: Final = "map_passed_minutes"
 CONF_UPDATE_INTERVAL_SECONDS: Final = "update_interval_seconds"
 CONF_STATIC_REFRESH_DAYS: Final = "static_refresh_days"
 CONF_CATEGORIES: Final = "categories"
@@ -107,6 +108,9 @@ MAX_APPROACHING_LEAD_MINUTES: Final = 60
 DEFAULT_RECENTLY_PASSED_MINUTES: Final = 3
 MIN_RECENTLY_PASSED_MINUTES: Final = 0
 MAX_RECENTLY_PASSED_MINUTES: Final = 10
+DEFAULT_MAP_PASSED_MINUTES: Final = 10
+MIN_MAP_PASSED_MINUTES: Final = 0
+MAX_MAP_PASSED_MINUTES: Final = 30
 DEFAULT_UPDATE_INTERVAL_SECONDS: Final = 60
 DEFAULT_STATIC_REFRESH_DAYS: Final = 7
 

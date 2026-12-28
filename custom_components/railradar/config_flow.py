@@ -55,6 +55,7 @@ from .const import (
     CONF_LIVE_MODE,
     CONF_LOCATION,
     CONF_LONGITUDE,
+    CONF_MAP_PASSED_MINUTES,
     CONF_MAP_RADIUS_KM,
     CONF_MAX_MAP_TRAINS,
     CONF_NAME,
@@ -71,6 +72,7 @@ from .const import (
     DEFAULT_HORIZON_MINUTES,
     DEFAULT_LIST_SIZE,
     DEFAULT_LIVE_MODE,
+    DEFAULT_MAP_PASSED_MINUTES,
     DEFAULT_MAP_RADIUS_KM,
     DEFAULT_MAX_MAP_TRAINS,
     DEFAULT_OPENBOARDS_FALLBACK,
@@ -85,6 +87,7 @@ from .const import (
     MAX_GTFS_FILL_INTERVAL_SECONDS,
     MAX_HORIZON_MINUTES,
     MAX_LIST_SIZE,
+    MAX_MAP_PASSED_MINUTES,
     MAX_MAP_RADIUS_KM,
     MAX_MAX_MAP_TRAINS,
     MAX_RADIUS_M,
@@ -95,6 +98,7 @@ from .const import (
     MIN_GTFS_FILL_INTERVAL_SECONDS,
     MIN_HORIZON_MINUTES,
     MIN_LIST_SIZE,
+    MIN_MAP_PASSED_MINUTES,
     MIN_MAP_RADIUS_KM,
     MIN_MAX_MAP_TRAINS,
     MIN_RADIUS_M,
@@ -250,6 +254,19 @@ def _options_schema(current: dict[str, Any]) -> vol.Schema:
                 "min",
             ),
             vol.Required(
+                CONF_MAP_PASSED_MINUTES,
+                default=int(
+                    current.get(
+                        CONF_MAP_PASSED_MINUTES, DEFAULT_MAP_PASSED_MINUTES
+                    )
+                ),
+            ): _number_selector(
+                MIN_MAP_PASSED_MINUTES,
+                MAX_MAP_PASSED_MINUTES,
+                1,
+                "min",
+            ),
+            vol.Required(
                 CONF_MAP_RADIUS_KM,
                 default=float(current.get(CONF_MAP_RADIUS_KM, DEFAULT_MAP_RADIUS_KM)),
             ): _number_selector(
@@ -339,6 +356,7 @@ def _normalize_options(user_input: dict[str, Any]) -> dict[str, Any]:
         CONF_STATIC_REFRESH_DAYS,
         CONF_GTFS_FILL_INTERVAL_SECONDS,
         CONF_RECENTLY_PASSED_MINUTES,
+        CONF_MAP_PASSED_MINUTES,
     ):
         result[key] = int(result[key])
     result[CONF_MAP_RADIUS_KM] = float(result[CONF_MAP_RADIUS_KM])
@@ -444,6 +462,7 @@ class RailRadarConfigFlow(ConfigFlow, domain=DOMAIN):
                             CONF_LIST_SIZE: DEFAULT_LIST_SIZE,
                             CONF_APPROACHING_LEAD_MINUTES: DEFAULT_APPROACHING_LEAD_MINUTES,
                             CONF_RECENTLY_PASSED_MINUTES: DEFAULT_RECENTLY_PASSED_MINUTES,
+                            CONF_MAP_PASSED_MINUTES: DEFAULT_MAP_PASSED_MINUTES,
                             CONF_MAP_RADIUS_KM: DEFAULT_MAP_RADIUS_KM,
                             CONF_MAX_MAP_TRAINS: DEFAULT_MAX_MAP_TRAINS,
                             CONF_UPDATE_INTERVAL_SECONDS: DEFAULT_UPDATE_INTERVAL_SECONDS,

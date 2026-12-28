@@ -231,6 +231,10 @@ class TrainPosition:
     distance_to_point_km: float
     next_stop: str
     status: str
+    # True once the train's estimated passage time is in the past. Such a
+    # train keeps its marker for map_passed_minutes while it is still on its
+    # route inside the map radius.
+    passed: bool = False
 
     def as_attributes(self) -> dict[str, Any]:
         """Return map-marker attributes."""
@@ -246,6 +250,7 @@ class TrainPosition:
                 "distance_to_point_km": round(self.distance_to_point_km, 2),
                 "next_stop": self.next_stop,
                 "train_status": self.status,
+                "passed": self.passed,
             }
         )
         return attrs

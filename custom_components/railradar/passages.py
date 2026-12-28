@@ -153,6 +153,7 @@ def compute_map_position(
 
     first = trip.stops[0]
     last = trip.stops[-1]
+    physically_passed = now_epoch > passage.estimated.timestamp()
     if now_secs < effective[0][1]:
         # Show trains that are about to leave their origin for a short while.
         if effective[0][1] - now_secs > 300:
@@ -172,6 +173,7 @@ def compute_map_position(
             distance_to_point_km=distance_km,
             next_stop=next_stop,
             status=status,
+            passed=physically_passed,
         )
     if now_secs > effective[-1][0]:
         return None
@@ -222,7 +224,8 @@ def compute_map_position(
         bearing=final_bearing,
         distance_to_point_km=distance_km,
         next_stop=next_stop_name,
-        status=status,
+        status="passed" if physically_passed else status,
+        passed=physically_passed,
     )
 
 
@@ -237,7 +240,12 @@ def compute_positions(
     max_trains: int,
     rt_feed: RtFeed | None = None,
 ) -> list[TrainPosition]:
-    """Compute positions for upcoming trains within the map radius."""
+    """Compute positions for upcoming and recently passed trains.
+
+    Upcoming trains are listed first; passed trains follow in chronological
+    order so they never displace an upcoming train when ``max_trains`` is
+    reached.
+    """
     if map_radius_km <= 0 or max_trains <= 0:
         return []
     positions: list[TrainPosition] = []
@@ -283,5 +291,7 @@ def compute_positions(
         )
         if position is not None:
             positions.append(position)
-    positions.sort(key=lambda p: (p.passage.estimated, p.entity_key))
+    positions.sort(
+        key=lambda p: (p.passed, p.passage.estimated, p.entity_key)
+    )
     return positions[:max_trains]

@@ -2,6 +2,19 @@
 
 Alle nennenswerten Änderungen an RailRadar. Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.4.1] – 2026-12-28
+
+### Hinzugefügt
+
+- **Durchgefahrene Züge bleiben auf der Karte:** Nach der geschätzten Vorbeifahrt läuft der `geo_location`-Marker weiter, solange der Zug im Kartenradius und nicht am Ziel ist – bis zu `map_passed_minutes` nach der Vorbeifahrt.
+- Neue Option **„Durchgefahrene Züge auf der Karte weiterführen für“** (0–30 min, Standard 10; 0 entfernt Marker direkt nach der Durchfahrt).
+- Marker-Attribute `passed` und `train_status: "passed"` nach der Vorbeifahrt; `map_passed_minutes` am Datenstatus-Sensor.
+
+### Geändert
+
+- Kartenfenster (`map_passed_minutes`) und Listenfenster (`recently_passed_minutes`) sind unabhängig. Die Passagen werden über das größere der beiden Fenster berechnet.
+- `compute_positions` sortiert kommende Züge vor durchgefahrene; bei `max_map_trains` verdrängen durchgefahrene Marker keine anstehenden Züge.
+
 ## [0.4.0] – 2026-12-28
 
 ### Hinzugefügt
@@ -60,6 +73,7 @@ Alle nennenswerten Änderungen an RailRadar. Das Format orientiert sich an [Keep
 - Qualitätsmerkmale: Config/Options/Reconfigure Flow, Diagnostics, Reparaturhinweis bei leerem Korridor, Übersetzungen (en/de), Icons, strikte Typisierung, 67 Tests.
 - Setup-Formular mit einfachen Koordinatenfeldern statt Location-Selector (behebt leeres Formular in der mobilen App).
 
+[0.4.1]: https://github.com/TheWildBear/railradar/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/TheWildBear/railradar/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/TheWildBear/railradar/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/TheWildBear/railradar/compare/v0.1.0...v0.2.0

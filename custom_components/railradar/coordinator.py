@@ -52,6 +52,7 @@ from .const import (
     CONF_LIVE_MODE,
     CONF_LOCATION,
     CONF_LONGITUDE,
+    CONF_MAP_PASSED_MINUTES,
     CONF_MAP_RADIUS_KM,
     CONF_MAX_MAP_TRAINS,
     CONF_OPENBOARDS_API_KEY,
@@ -67,6 +68,7 @@ from .const import (
     DEFAULT_HORIZON_MINUTES,
     DEFAULT_LIST_SIZE,
     DEFAULT_LIVE_MODE,
+    DEFAULT_MAP_PASSED_MINUTES,
     DEFAULT_MAP_RADIUS_KM,
     DEFAULT_MAX_MAP_TRAINS,
     DEFAULT_OPENBOARDS_FALLBACK,
@@ -93,7 +95,7 @@ from .openboards import (
     plan_openboards_queries,
 )
 from .openstation import StationDirectory
-from .passages import compute_passages, compute_positions
+from .passages import PASSAGE_GRACE_SECONDS, compute_passages, compute_positions
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -122,8 +124,17 @@ def compute_from_index(
     max_map_trains: int,
     rt_feed: RtFeed | None,
     recently_passed_minutes: float = 0.0,
+    map_passed_minutes: float = 0.0,
 ) -> tuple[IndexMeta, list[Passage], list[TrainPosition]]:
-    """Read the index and compute upcoming passages and map positions."""
+    """Read the index and compute upcoming passages and map positions.
+
+    Passages are computed over the larger of the two past windows. The list
+    of recently passed trains uses ``recently_passed_minutes``; map markers
+    keep passed trains for ``map_passed_minutes`` while they are still inside
+    the map radius and not yet at their destination.
+    """
+    now_epoch = now.timestamp()
+    map_floor = now_epoch - PASSAGE_GRACE_SECONDS - max(0.0, map_passed_minutes) * 60.0
     conn = sqlite3.connect(f"file:{index_path}?mode=ro", uri=True)
     try:
         meta = read_meta(conn)
@@ -135,11 +146,16 @@ def compute_from_index(
             categories,
             rt_feed,
             calendar,
-            past_minutes=recently_passed_minutes,
+            past_minutes=max(recently_passed_minutes, map_passed_minutes),
         )
+        map_candidates = [
+            passage
+            for passage in passages
+            if not passage.passed or passage.estimated.timestamp() >= map_floor
+        ]
         positions = compute_positions(
             conn,
-            [passage for passage in passages if not passage.passed],
+            map_candidates,
             now,
             point_lat=latitude,
             point_lon=longitude,
@@ -197,6 +213,9 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
             options.get(
                 CONF_RECENTLY_PASSED_MINUTES, DEFAULT_RECENTLY_PASSED_MINUTES
             )
+        )
+        self.map_passed_minutes = int(
+            options.get(CONF_MAP_PASSED_MINUTES, DEFAULT_MAP_PASSED_MINUTES)
         )
         self.categories = set(
             options.get(CONF_CATEGORIES, DEFAULT_CATEGORIES)
@@ -262,6 +281,9 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
             options.get(
                 CONF_RECENTLY_PASSED_MINUTES, DEFAULT_RECENTLY_PASSED_MINUTES
             )
+        )
+        self.map_passed_minutes = int(
+            options.get(CONF_MAP_PASSED_MINUTES, DEFAULT_MAP_PASSED_MINUTES)
         )
         self.categories = set(options.get(CONF_CATEGORIES, DEFAULT_CATEGORIES))
         self.static_refresh_days = int(
@@ -598,6 +620,7 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
                     max_map_trains=self.max_map_trains,
                     rt_feed=rt_feed if rt_ok else None,
                     recently_passed_minutes=self.recently_passed_minutes,
+                    map_passed_minutes=self.map_passed_minutes,
                 )
             )
         except (sqlite3.Error, OSError, ValueError) as err:
@@ -606,7 +629,16 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         self._async_update_repairs(meta)
 
         upcoming = [passage for passage in passages if not passage.passed]
-        recently_passed = [passage for passage in passages if passage.passed]
+        list_floor = (
+            now.timestamp()
+            - PASSAGE_GRACE_SECONDS
+            - max(0.0, self.recently_passed_minutes) * 60.0
+        )
+        recently_passed = [
+            passage
+            for passage in passages
+            if passage.passed and passage.estimated.timestamp() >= list_floor
+        ]
 
         newly_passed: list[Passage] = []
         if self._previous_upcoming is not None and self.data is not None:

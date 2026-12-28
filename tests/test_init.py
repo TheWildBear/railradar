@@ -19,6 +19,7 @@ from custom_components.railradar.const import (
     CONF_HORIZON_MINUTES,
     CONF_LIST_SIZE,
     CONF_LOCATION,
+    CONF_MAP_PASSED_MINUTES,
     CONF_MAP_RADIUS_KM,
     CONF_MAX_MAP_TRAINS,
     CONF_NAME,
@@ -427,6 +428,7 @@ async def test_options_applied_live_without_reload(hass: HomeAssistant, entry, i
                 CONF_LIST_SIZE: 1.0,
                 CONF_APPROACHING_LEAD_MINUTES: 5.0,
                 CONF_RECENTLY_PASSED_MINUTES: 4.0,
+                CONF_MAP_PASSED_MINUTES: 25.0,
                 CONF_MAP_RADIUS_KM: 20.0,
                 CONF_MAX_MAP_TRAINS: 10.0,
                 CONF_UPDATE_INTERVAL_SECONDS: 90.0,
@@ -442,6 +444,7 @@ async def test_options_applied_live_without_reload(hass: HomeAssistant, entry, i
     coordinator = entry.runtime_data
     assert coordinator.list_size == 1
     assert coordinator.recently_passed_minutes == 4
+    assert coordinator.map_passed_minutes == 25
     assert coordinator.update_interval.total_seconds() == 90
     state = hass.states.get(entity_id)
     assert state is not None
@@ -449,6 +452,8 @@ async def test_options_applied_live_without_reload(hass: HomeAssistant, entry, i
     assert state.attributes.get("friendly_name") == before.attributes.get("friendly_name")
     assert len(state.attributes["trains"]) == 1
     assert state.attributes["recently_passed_minutes"] == 4
+    status = hass.states.get("sensor.test_bridge_data_status")
+    assert status is not None and status.attributes["map_passed_minutes"] == 25
 
     # Changing categories live removes long-distance trains without a reload.
     with patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload_mock:
@@ -488,3 +493,85 @@ async def test_point_change_is_detected(hass: HomeAssistant, entry, index_mock, 
         assert coordinator.options_changed_point(entry) is True
     finally:
         hass.config_entries.async_update_entry(entry, data=original_data)
+
+
+def _map_states(hass: HomeAssistant) -> dict[str, object]:
+    """Return RailRadar geo_location states keyed by trip_id."""
+    return {
+        state.attributes.get("trip_id"): state
+        for state in hass.states.async_all("geo_location")
+        if state.attributes.get("source") == DOMAIN
+    }
+
+
+async def test_passed_train_keeps_map_marker(hass: HomeAssistant, entry, index_mock, frozen_time) -> None:
+    """A train that just passed stays on the map with passed=True and status passed."""
+    coordinator = await _setup(hass, entry)
+    markers = _map_states(hass)
+    assert set(markers) == {"rv:T_RE", "rv:T_EXTRA"}
+    assert markers["rv:T_EXTRA"].attributes["passed"] is False
+
+    # 07:16:00 UTC: EXTRA passed at 07:14:30 (90 s ago), RE1 is 10 s ahead.
+    frozen_time.move_to("2026-12-27T07:16:00+00:00")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    markers = _map_states(hass)
+    assert "rv:T_EXTRA" in markers
+    passed = markers["rv:T_EXTRA"]
+    assert passed.attributes["passed"] is True
+    assert passed.attributes["train_status"] == "passed"
+    assert passed.attributes["line"] == "RE1"
+    assert passed.attributes["passed"] is True
+    # The upcoming train is still there.
+    assert markers["rv:T_RE"].attributes["passed"] is False
+    assert markers["rv:T_RE"].attributes["train_status"] in {"en_route", "approaching"}
+
+    # The recently passed list still contains the train at this time.
+    upcoming = hass.states.get("sensor.test_bridge_upcoming_trains")
+    assert upcoming is not None
+    assert upcoming.attributes["recently_passed_total"] == 1
+
+
+async def test_map_window_longer_than_recent_list(hass: HomeAssistant, entry, index_mock, frozen_time) -> None:
+    """The map keeps passed trains visible after they left the recent list."""
+    coordinator = await _setup(hass, entry)
+    assert coordinator.map_passed_minutes == 10
+    # 07:18:30 UTC: EXTRA passed 4 minutes ago (list window is 3 min).
+    frozen_time.move_to("2026-12-27T07:18:30+00:00")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    upcoming = hass.states.get("sensor.test_bridge_upcoming_trains")
+    assert upcoming is not None
+    # RE1 (07:16:10) is still inside the 3 minute list window, EXTRA (07:14:30)
+    # is already gone from the list but stays on the map.
+    recent_ids = [t["trip_id"] for t in upcoming.attributes["recently_passed"]]
+    assert "rv:T_EXTRA" not in recent_ids
+    assert "rv:T_RE" in recent_ids
+    markers = _map_states(hass)
+    assert "rv:T_EXTRA" in markers
+    assert markers["rv:T_EXTRA"].attributes["passed"] is True
+    assert markers["rv:T_EXTRA"].attributes["train_status"] == "passed"
+
+    # With the map window disabled, the passed marker disappears while the
+    # train remains in the corridor's past window.
+    coordinator.map_passed_minutes = 0
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    markers = _map_states(hass)
+    assert "rv:T_EXTRA" not in markers
+    status = hass.states.get("sensor.test_bridge_data_status")
+    assert status is not None
+    assert status.attributes["map_passed_minutes"] == 0
+
+
+async def test_map_marker_ends_at_destination(hass: HomeAssistant, entry, index_mock, frozen_time) -> None:
+    """A passed train leaves the map once it arrives at its destination."""
+    coordinator = await _setup(hass, entry)
+    # EXTRA arrives at Delta at 08:29 local = 07:29 UTC. After that no marker,
+    # even with a 30 minute map window.
+    coordinator.map_passed_minutes = 30
+    frozen_time.move_to("2026-12-27T07:30:00+00:00")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    markers = _map_states(hass)
+    assert "rv:T_EXTRA" not in markers

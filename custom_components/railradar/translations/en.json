@@ -66,7 +66,8 @@
           "openboards_api_key": "DB API key",
           "clear_openboards_credentials": "Remove stored DB credentials",
           "gtfs_fill_interval_seconds": "GTFS-RT gap-fill interval",
-          "recently_passed_minutes": "Show passed trains for"
+          "recently_passed_minutes": "Show passed trains for",
+          "map_passed_minutes": "Keep passed trains on the map for"
         },
         "data_description": {
           "horizon_minutes": "How far ahead upcoming trains are searched (10–360 minutes).",
@@ -83,7 +84,8 @@
           "openboards_api_key": "DB-Api-Key from your DB API Marketplace application. Leave blank to keep the stored key. The key is stored in the config entry and redacted in diagnostics. Prerequisite: subscribe to OpenBoards in the DB API Marketplace.",
           "clear_openboards_credentials": "Removes both the stored DB API key and Client ID. OpenBoards can then no longer be used until new credentials are entered.",
           "gtfs_fill_interval_seconds": "Only in hybrid mode: how often the free GTFS-RT feed is loaded as a gap filler (60–600 s). OpenBoards still runs at the normal update interval. Lower = fresher gaps, more data volume.",
-          "recently_passed_minutes": "Trains remain visible in the \"recently_passed\" attribute this many minutes after their estimated passage (0–10 min). 0 disables the window."
+          "recently_passed_minutes": "Trains remain visible in the \"recently_passed\" attribute this many minutes after their estimated passage (0–10 min). 0 disables the window.",
+          "map_passed_minutes": "Passed trains keep their map marker this many minutes after their estimated passage, as long as they are inside the map radius and not yet at their destination (0–30 min). 0 removes markers right after the passage. Upcoming trains always take priority over passed markers."
         }
       }
     },

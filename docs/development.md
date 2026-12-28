@@ -29,7 +29,7 @@ Die Testabhängigkeit zieht Home Assistant 2026.2.3 als Test-Harness. Die Integr
 .venv/bin/python -m compileall -q custom_components/railradar
 ```
 
-Aktueller Stand: **101 Tests, 98 % Abdeckung**, jedes Modul über 95 %, mypy strict und ruff ohne Befunde. Die CI führt dieselben Schritte bei jedem Push und Pull Request aus.
+Aktueller Stand: **106 Tests, 98 % Abdeckung**, jedes Modul über 95 %, mypy strict und ruff ohne Befunde. Die CI führt dieselben Schritte bei jedem Push und Pull Request aus.
 
 ### Testaufbau
 

@@ -147,6 +147,7 @@ class RailRadarStatusSensor(RailRadarEntity, SensorEntity):
             "upcoming_total": len(data.upcoming),
             "recently_passed_total": len(data.recently_passed),
             "recently_passed_minutes": self.coordinator.recently_passed_minutes,
+            "map_passed_minutes": self.coordinator.map_passed_minutes,
             "map_trains": len(data.map_trains),
             "category_filter": sorted(self.coordinator.categories),
         }

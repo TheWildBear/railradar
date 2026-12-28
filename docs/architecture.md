@@ -120,6 +120,7 @@ RtTripUpdate
 - während eines Aufenthalts: Marker am Halt (`at_stop`)
 - zwischen Halten: lineare Interpolation der Distanz entlang der Shape (`en_route` / `approaching` ab 5 Minuten vor Durchfahrt)
 - nach Ankunft oder außerhalb des Kartenradius: kein Marker
+- nach der geschätzten Vorbeifahrt: Marker läuft weiter mit `passed=True` und `train_status="passed"`, maximal bis `map_passed_minutes` (Standard 10) nach der Vorbeifahrt. `compute_from_index` berechnet Passagen über das größere der Fenster `recently_passed_minutes` und `map_passed_minutes`; die Liste `recently_passed` wird anschließend auf ihr eigenes Fenster beschnitten, die Kartenkandidaten auf das Kartenfenster. `compute_positions` sortiert kommende vor durchgefahrenen Markern und kürzt erst danach auf `max_map_trains`.
 
 Die Position ist eine Schätzung entlang der richtigen Strecke, kein GPS.
 

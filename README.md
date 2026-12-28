@@ -10,7 +10,7 @@ RailRadar ist eine Home-Assistant-Custom-Integration, die zeigt, welche Züge in
 
 - **Punkt statt Bahnhof:** Jede Fahrplanstrecke zählt, die den gewählten Kreis (Standard 150 m) quert – auch wenn der Zug dort nicht hält.
 - **Die nächsten 5 Züge** (einstellbar 1–20) mit Linie, Kategorie, Betreiber, Richtung, Start/Ziel, Planzeit, geschätzter Zeit, Verspätung und Datenquelle. Gerade durchgefahrene Züge bleiben standardmäßig 3 Minuten als „recently_passed“ sichtbar.
-- **Karte:** Züge, die den Punkt in den nächsten Minuten passieren, als `geo_location`-Marker auf der eingebauten Karte.
+- **Karte:** Züge, die den Punkt in den nächsten Minuten passieren, als `geo_location`-Marker auf der eingebauten Karte. Gerade durchgefahrene Züge bleiben dort standardmäßig noch 10 Minuten sichtbar (`passed: true`, `train_status: passed`), solange sie im Kartenradius und nicht am Ziel sind.
 - **Automationen:** Binärsensor „Zug naht“, Event „Zugdurchfahrt“ und ein Blueprint für Benachrichtigungen.
 - **Ohne Zugangsdaten:** nutzt die offenen DELFI-/gtfs.de-Fahrplandaten und den freien GTFS-Realtime-Stream.
 - **Mit DB-API-Marketplace-Zugang:** Hybrid-Modus mit DB OpenBoards als Hauptquelle und GTFS-RT als Lückenfüller (Intervall einstellbar, Standard 180 s).
@@ -70,7 +70,8 @@ Voraussetzung ist ein öffentliches Git-Repository, das der Marketplace erreiche
    - Vorschauzeitraum (10–360 min, Standard 120)
    - Züge in der Liste (1–20, Standard 5)
    - Vorlaufzeit „Zug naht“ (1–60 min, Standard 5)
-   - Durchgefahrene Züge anzeigen für (0–10 min, Standard 3; 0 = aus)
+   - Durchgefahrene Züge anzeigen für (0–10 min, Standard 3; 0 = aus) – betrifft die Liste `recently_passed`
+   - Durchgefahrene Züge auf der Karte weiterführen für (0–30 min, Standard 10; 0 = aus) – betrifft Kartenmarker
    - Kartenradius (0–50 km, Standard 20; 0 = Karte aus)
    - maximale Züge auf der Karte (1–100, Standard 30)
    - Echtzeit-Aktualisierungsintervall (30–300 s, Standard 60)
@@ -137,9 +138,11 @@ realtime: true
 data_source: "gtfs-rt"       # oder "schedule"
 ```
 
-Die GeoLocation-Marker enthalten zusätzlich `latitude`, `longitude`, `gps: false`, `next_stop`, `train_status` (`boarding`, `at_stop`, `en_route`, `approaching`) und `distance_to_point_km`.
+Die GeoLocation-Marker enthalten zusätzlich `latitude`, `longitude`, `gps: false`, `next_stop`, `train_status` (`boarding`, `at_stop`, `en_route`, `approaching`, `passed`), `passed` und `distance_to_point_km`.
 
-Ein Zug, dessen geschätzte Vorbeifahrt länger als 30 Sekunden zurückliegt, gilt nicht mehr als kommend. Er bleibt aber bis zu `recently_passed_minutes` (Standard 3) im Attribut `recently_passed` der Zugliste-Sensors erhalten, mit `passed: true`. `next_train`, der Binärsensor „Zug naht“ und die Karte verwenden weiterhin nur echte kommende Züge. Hintergrund: Bei Durchfahrten ohne Zwischenhalt kann die lineare Interpolation zwischen zwei Halten um einige Sekunden bis eine knappe Minute danebenliegen; so bleibt der Zug trotzdem identifizierbar.
+Ein Zug, dessen geschätzte Vorbeifahrt länger als 30 Sekunden zurückliegt, gilt nicht mehr als kommend. Er bleibt aber bis zu `recently_passed_minutes` (Standard 3) im Attribut `recently_passed` des Zugliste-Sensors erhalten, mit `passed: true`. `next_train` und der Binärsensor „Zug naht“ verwenden weiterhin nur echte kommende Züge. Hintergrund: Bei Durchfahrten ohne Zwischenhalt kann die lineare Interpolation zwischen zwei Halten um einige Sekunden bis eine knappe Minute danebenliegen; so bleibt der Zug trotzdem identifizierbar.
+
+**Karte:** Durchgefahrene Züge behalten ihren Kartenmarker bis zu `map_passed_minutes` (Standard 10, einstellbar 0–30). Der Marker läuft auf der Strecke weiter, solange der Zug im Kartenradius und noch nicht am Ziel ist. Kommende Züge haben immer Vorrang: Bei Erreichen von `max_map_trains` werden zuerst alle kommenden Marker gezeigt, durchgefahrene füllen nur verbleibende Plätze auf. `map_passed_minutes: 0` entfernt Marker direkt nach der Durchfahrt (nach der 30-Sekunden-Kulanz).
 
 ## Karte und Dashboard
 
@@ -296,7 +299,7 @@ python3 -m venv .venv
 .venv/bin/ruff check custom_components tests scripts
 ```
 
-Aktueller Stand: 101 Tests, 98 % Abdeckung, mypy strict und ruff ohne Befunde. Die Tests verwenden synthetische GTFS-, GTFS-RT-, OpenBoards- und OpenStation-Daten (kein Netzwerk nötig). Details zur Mitarbeit stehen in [`CONTRIBUTING.md`](CONTRIBUTING.md), die CI-Ausführung in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Manueller Test mit echten Daten:
+Aktueller Stand: 106 Tests, 98 % Abdeckung, mypy strict und ruff ohne Befunde. Die Tests verwenden synthetische GTFS-, GTFS-RT-, OpenBoards- und OpenStation-Daten (kein Netzwerk nötig). Details zur Mitarbeit stehen in [`CONTRIBUTING.md`](CONTRIBUTING.md), die CI-Ausführung in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Manueller Test mit echten Daten:
 
 ```bash
 python scripts/live_probe.py --lat 48.1416 --lon 11.5360 --radius 150

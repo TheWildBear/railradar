@@ -320,3 +320,133 @@ def test_recently_passed_window(index_path, rt_feed) -> None:
         assert with_past[0].trip_key == "rv:T_EXTRA"
     finally:
         conn.close()
+
+
+def test_positions_keep_passed_trains_with_priority(index_path, rt_feed) -> None:
+    """Passed trains keep a map marker with status passed; upcoming come first."""
+    import sqlite3 as sql
+
+    from custom_components.railradar.passages import compute_positions
+
+    conn = sql.connect(index_path)
+    try:
+        # 07:16:00 UTC: EXTRA passed 90 s ago, RE1 passes in 10 s, ICE later.
+        now = datetime(2026, 12, 27, 7, 16, tzinfo=UTC)
+        passages = compute_passages(
+            conn,
+            now,
+            180,
+            {"regional", "sbahn", "long_distance"},
+            rt_feed,
+            past_minutes=10,
+        )
+        assert [p.trip_key for p in passages if p.passed] == ["rv:T_EXTRA"]
+        positions = compute_positions(
+            conn,
+            passages,
+            now,
+            point_lat=48.0,
+            point_lon=11.02,
+            map_radius_km=20,
+            max_trains=10,
+            rt_feed=rt_feed,
+        )
+        by_key = {p.passage.trip_key: p for p in positions}
+        assert "rv:T_EXTRA" in by_key
+        passed = by_key["rv:T_EXTRA"]
+        assert passed.passed is True
+        assert passed.status == "passed"
+        attrs = passed.as_attributes()
+        assert attrs["passed"] is True
+        assert attrs["train_status"] == "passed"
+        assert attrs["line"] == "RE1"
+        assert passed.longitude > 11.02  # marker moved beyond the crossing
+        assert by_key["rv:T_RE"].passed is False
+        assert by_key["rv:T_RE"].status in {"en_route", "approaching"}
+        # Upcoming trains are listed first.
+        assert positions[0].passage.trip_key == "rv:T_RE"
+        # With a limit of 1, the passed marker never displaces an upcoming one.
+        limited = compute_positions(
+            conn,
+            passages,
+            now,
+            point_lat=48.0,
+            point_lon=11.02,
+            map_radius_km=20,
+            max_trains=1,
+            rt_feed=rt_feed,
+        )
+        assert [p.passage.trip_key for p in limited] == ["rv:T_RE"]
+
+        # Within the 30 s grace the passage still counts as upcoming, but the
+        # marker is already marked passed once the estimated time is over.
+        grace_now = datetime(2026, 12, 27, 7, 14, 45, tzinfo=UTC)
+        grace_passages = compute_passages(
+            conn,
+            grace_now,
+            180,
+            {"regional"},
+            rt_feed,
+        )
+        extra = next(p for p in grace_passages if p.trip_key == "rv:T_EXTRA")
+        assert extra.passed is False
+        grace_positions = compute_positions(
+            conn,
+            grace_passages,
+            grace_now,
+            point_lat=48.0,
+            point_lon=11.02,
+            map_radius_km=20,
+            max_trains=10,
+            rt_feed=rt_feed,
+        )
+        grace_extra = next(
+            p for p in grace_positions if p.passage.trip_key == "rv:T_EXTRA"
+        )
+        assert grace_extra.passed is True
+        assert grace_extra.status == "passed"
+    finally:
+        conn.close()
+
+
+def test_map_passed_window(index_path, rt_feed) -> None:
+    """The map window is independent from the recently_passed list window."""
+    from custom_components.railradar.coordinator import compute_from_index
+
+    later = datetime(2026, 12, 27, 7, 18, 30, tzinfo=UTC)
+    # EXTRA passed at 07:14:30, i.e. 4 minutes ago: outside the 3 minute list
+    # window but inside the 10 minute map window.
+    _, passages, positions = compute_from_index(
+        index_path,
+        later,
+        latitude=48.0,
+        longitude=11.02,
+        horizon_minutes=180,
+        categories={"regional", "sbahn", "long_distance"},
+        map_radius_km=20,
+        max_map_trains=10,
+        rt_feed=rt_feed,
+        recently_passed_minutes=3,
+        map_passed_minutes=10,
+    )
+    assert "rv:T_EXTRA" in {p.trip_key for p in passages if p.passed}
+    assert "rv:T_EXTRA" in {p.passage.trip_key for p in positions}
+    passed = next(p for p in positions if p.passage.trip_key == "rv:T_EXTRA")
+    assert passed.passed is True and passed.status == "passed"
+
+    # Map window 0: the passed train is not on the map even though it is in
+    # the corridor's past window.
+    _, _passages0, positions0 = compute_from_index(
+        index_path,
+        later,
+        latitude=48.0,
+        longitude=11.02,
+        horizon_minutes=180,
+        categories={"regional", "sbahn", "long_distance"},
+        map_radius_km=20,
+        max_map_trains=10,
+        rt_feed=rt_feed,
+        recently_passed_minutes=3,
+        map_passed_minutes=0,
+    )
+    assert "rv:T_EXTRA" not in {p.passage.trip_key for p in positions0}
