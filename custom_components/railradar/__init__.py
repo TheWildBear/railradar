@@ -184,6 +184,12 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
     await coordinator.async_refresh()
 
 
+def _delete_entry_issues(hass: HomeAssistant, entry_id: str) -> None:
+    """Remove all repair issues owned by one config entry."""
+    for prefix in ("no_trips", "openboards_auth", "static_refresh"):
+        ir.async_delete_issue(hass, DOMAIN, f"{prefix}_{entry_id}")
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry and clean up its dynamic map entities."""
     coordinator: RailRadarCoordinator | None = getattr(entry, "runtime_data", None)
@@ -195,7 +201,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await geo_manager.async_stop()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
-        ir.async_delete_issue(hass, DOMAIN, f"no_trips_{entry.entry_id}")
+        _delete_entry_issues(hass, entry.entry_id)
         entry.runtime_data = None
     return unloaded
 
@@ -205,4 +211,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     feed_manager: FeedManager | None = hass.data.get(DOMAIN, {}).get("feed_manager")
     if feed_manager is not None:
         await feed_manager.async_remove_index(entry.entry_id)
-    ir.async_delete_issue(hass, DOMAIN, f"no_trips_{entry.entry_id}")
+    _delete_entry_issues(hass, entry.entry_id)

@@ -162,6 +162,14 @@
     "no_trips": {
       "title": "Keine Züge bei {name} gefunden",
       "description": "Keine Fahrplanstrecke quert den Erkennungskreis um {name} (Radius {radius} m). Prüfe Koordinate und Radius in den Integrationsoptionen. Beim ersten Start kann der Fahrplanindex auch noch aufgebaut werden; diese Meldung verschwindet automatisch, sobald Züge gefunden werden."
+    },
+    "openboards_auth_failed": {
+      "title": "DB-OpenBoards-Zugangsdaten bei {name} abgelehnt",
+      "description": "Der DB API Marketplace hat den gespeicherten OpenBoards-API-Key oder die Client-ID abgelehnt. Aktualisiere die Zugangsdaten unter Konfigurieren → Optionen (oder stelle die Live-Quelle auf DELFI/GTFS-RT um). OpenBoards-Anfragen pausieren zwischen den Versuchen für einige Minuten; die Meldung verschwindet nach einer erfolgreichen Anfrage."
+    },
+    "static_refresh_failed": {
+      "title": "Fahrplanaktualisierung bei {name} fehlgeschlagen",
+      "description": "Der statische Fahrplan konnte nicht geladen oder indiziert werden, daher nutzt RailRadar weiter den vorhandenen Index. Züge und Kartenmarker bleiben verfügbar, kurzfristige Fahrplanänderungen fehlen aber bis zur nächsten erfolgreichen Aktualisierung. Fehler: {error}"
     }
   }
 }

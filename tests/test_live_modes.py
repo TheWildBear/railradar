@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.railradar.const import (
@@ -662,8 +664,9 @@ async def test_hybrid_recovery_and_stale_gtfs_cache(hass: HomeAssistant, index_p
         coordinator: RailRadarCoordinator = entry.runtime_data
         assert coordinator.data.rt_source == "gtfs-rt"  # OpenBoards failed, GTFS works
 
-        # 200 s later: OpenBoards recovers, GTFS-RT fails but the cached feed is used.
-        frozen_time.move_to("2026-12-27T07:13:20+00:00")
+        # After the auth backoff (5 min) and 320 s total: OpenBoards recovers,
+        # GTFS-RT fails but the cached feed is used.
+        frozen_time.move_to("2026-12-27T07:15:20+00:00")
         await coordinator.async_refresh()
         await hass.async_block_till_done()
         assert coordinator.data.rt_source == "hybrid"
@@ -676,9 +679,111 @@ async def test_hybrid_recovery_and_stale_gtfs_cache(hass: HomeAssistant, index_p
         assert "using the last feed" in caplog.text
 
         # Another 200 s later: GTFS-RT succeeds again and clears the error.
-        frozen_time.move_to("2026-12-27T07:16:40+00:00")
+        frozen_time.move_to("2026-12-27T07:18:40+00:00")
         await coordinator.async_refresh()
         await hass.async_block_till_done()
         assert coordinator.data.rt_source == "hybrid"
         assert coordinator.data.rt_error is None
         assert "GTFS-RT gap filler is available again" in caplog.text
+
+
+async def test_openboards_auth_backoff_and_repair_issue(
+    hass: HomeAssistant, index_path, frozen_time
+) -> None:
+    """Rejected credentials create a repair issue, pause retries and clear on success."""
+    entry = _entry(
+        "ob_backoff_entry",
+        **{
+            CONF_LIVE_MODE: "openboards",
+            CONF_OPENBOARDS_API_KEY: "bad-key",
+            CONF_OPENBOARDS_CLIENT_ID: "client",
+        },
+    )
+    entry.add_to_hass(hass)
+    calls = {"count": 0}
+
+    async def fetch_boards(self, plan, time_start, time_end, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise OpenBoardsAuthError("HTTP 401")
+        return _boards()
+
+    async def ensure_index(self, *args, **kwargs):
+        return index_path
+
+    async def station_dir(self):
+        return _directory()
+
+    async def must_not_fetch_gtfs(self):
+        raise AssertionError("GTFS-RT must not be used in openboards-only mode")
+
+    with (
+        patch.object(FeedManager, "async_ensure_index", ensure_index),
+        patch.object(FeedManager, "async_ensure_station_directory", station_dir),
+        patch.object(OpenBoardsClient, "async_fetch_boards", fetch_boards),
+        patch.object(RailRadarCoordinator, "_async_fetch_rt", must_not_fetch_gtfs),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        coordinator: RailRadarCoordinator = entry.runtime_data
+        issue_id = f"openboards_auth_{entry.entry_id}"
+        issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+        assert issue is not None
+        assert issue.translation_key == "openboards_auth_failed"
+        assert calls["count"] == 1
+
+        # Within the backoff window no new request is attempted.
+        frozen_time.move_to("2026-12-27T07:11:00+00:00")
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert calls["count"] == 1
+        assert "nächster Versuch" in (coordinator.data.rt_error or "")
+        assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+
+        # After the backoff expires the next successful request clears the issue.
+        frozen_time.move_to("2026-12-27T07:15:20+00:00")
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert calls["count"] == 2
+        assert coordinator.data.rt_ok is True
+        assert coordinator.data.rt_source == "openboards"
+        assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_hybrid_fetches_openboards_and_gtfs_concurrently(
+    hass: HomeAssistant, index_path, rt_feed, frozen_time
+) -> None:
+    """A due GTFS-RT gap fill runs in parallel with the OpenBoards request."""
+    entry = _hybrid_entry("hybrid_parallel_entry")
+    entry.add_to_hass(hass)
+    ob_started = asyncio.Event()
+    gtfs_started = asyncio.Event()
+
+    async def fetch_boards(self, plan, time_start, time_end, **kwargs):
+        ob_started.set()
+        await asyncio.wait_for(gtfs_started.wait(), timeout=1)
+        return _boards_ice_only()
+
+    async def gtfs_rt(self):
+        gtfs_started.set()
+        await asyncio.wait_for(ob_started.wait(), timeout=1)
+        return rt_feed, None
+
+    async def ensure_index(self, *args, **kwargs):
+        return index_path
+
+    async def station_dir(self):
+        return _directory()
+
+    with (
+        patch.object(FeedManager, "async_ensure_index", ensure_index),
+        patch.object(FeedManager, "async_ensure_station_directory", station_dir),
+        patch.object(OpenBoardsClient, "async_fetch_boards", fetch_boards),
+        patch.object(RailRadarCoordinator, "_async_fetch_rt", gtfs_rt),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    coordinator: RailRadarCoordinator = entry.runtime_data
+    assert coordinator.data.rt_ok is True
+    assert coordinator.data.rt_source == "hybrid"
+    assert coordinator.data.openboards_matched == 1

@@ -2,6 +2,36 @@
 
 Alle nennenswerten Änderungen an RailRadar. Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.6.0] – 2026-12-29
+
+### Hinzugefügt
+
+- **Fester Punktmarker auf der Karte:** Der in der Einrichtung festgelegte Standort (Name aus dem Eintrag, z. B. „Brücke Hauptstraße (Punkt)“) erscheint als dauerhafte `geo_location`-Entität mit `source: railradar` auf der Karte – automatisch in bestehenden Karten mit `geo_location_sources: [railradar]`, alternativ als einzelne Entität wählbar.
+- Der Punktmarker trägt `marker_type: point`, `radius` (Erkennungsradius in Metern) und `gps: false`; er bleibt unabhängig von Zug-Updates, Karten-Tick, Kartenradius und `max_map_trains` stehen und wird beim Entladen/Entfernen sauber aufgeräumt. Nach „Neu konfigurieren“ erscheint er an den neuen Koordinaten.
+
+### Tests
+
+- 115 Tests (neu: fester Punktmarker inkl. Koordinaten, Attribute, stabilem Zustand bei Refresh/Tick und Verbleib bei Kartenradius 0), 98 % Abdeckung, mypy strict und ruff ohne Befunde.
+
+## [0.5.1] – 2026-12-29
+
+### Behoben
+
+- **Richtung haltender Züge:** An Zwischenhalten nutzt der Kartenmarker jetzt die Streckenrichtung am aktuellen Halt statt am ersten Halt. Auch beim Boarding am Startbahnhof wird die Richtung aus der Shape-Geometrie abgeleitet.
+- **Ausfallerkennung bei Teil-Updates:** GTFS-RT-Updates, die nur einzelne übersprungene Halte melden, markieren nicht mehr die ganze Fahrt als Ausfall. Ein Zug gilt nur dann als Gesamtausfall, wenn der Trip selbst storniert ist oder tatsächlich alle Halte der Fahrt übersprungen werden.
+
+### Geändert
+
+- **Hybrid-Refresh parallelisiert:** Ist der GTFS-RT-Lückenfüller fällig, werden OpenBoards und GTFS-RT gleichzeitig abgerufen, statt nacheinander. Das verkürzt die Aktualisierungsdauer.
+- **OpenBoards-Fehlerbackoff:** Bei abgelehnten Zugangsdaten (HTTP 401/403) pausieren weitere OpenBoards-Anfragen für 5 Minuten; eine geänderte Option setzt die Pause zurück. Im Hybrid-/Auto-Modus läuft GTFS-RT weiter.
+- **Neue Reparaturhinweise:** Abgelehnte OpenBoards-Zugangsdaten und fehlgeschlagene Fahrplanaktualisierungen (mit weiterverwendetem altem Index) erscheinen unter „Reparaturen“ und verschwinden nach erfolgreicher Aktualisierung.
+- **Effizientere Downloads:** Antworten werden in 4-MB-Blöcken geschrieben statt bei jedem 256-KB-Netzwerkchunk die Datei zu öffnen und zu schließen.
+- **Karten-Tick ohne SQLite:** Sind alle benötigten Shapes im Speicher-Cache, öffnet der lokale Karten-Tick keine SQLite-Verbindung mehr.
+
+### Tests
+
+- 114 Tests (neu: Richtungs-Regression, Teil-Ausfall-Regression, OpenBoards-Backoff/Reparaturhinweis, paralleler Hybrid-Abruf, Cache-only-Karten-Tick), 98 % Abdeckung, mypy strict und ruff ohne Befunde.
+
 ## [0.5.0] – 2026-12-28
 
 ### Hinzugefügt
@@ -88,6 +118,8 @@ Alle nennenswerten Änderungen an RailRadar. Das Format orientiert sich an [Keep
 - Qualitätsmerkmale: Config/Options/Reconfigure Flow, Diagnostics, Reparaturhinweis bei leerem Korridor, Übersetzungen (en/de), Icons, strikte Typisierung, 67 Tests.
 - Setup-Formular mit einfachen Koordinatenfeldern statt Location-Selector (behebt leeres Formular in der mobilen App).
 
+[0.6.0]: https://github.com/TheWildBear/railradar/compare/v0.5.1...v0.6.0
+[0.5.1]: https://github.com/TheWildBear/railradar/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/TheWildBear/railradar/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/TheWildBear/railradar/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/TheWildBear/railradar/compare/v0.3.0...v0.4.0

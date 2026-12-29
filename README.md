@@ -10,7 +10,7 @@ RailRadar ist eine Home-Assistant-Custom-Integration, die zeigt, welche Züge in
 
 - **Punkt statt Bahnhof:** Jede Fahrplanstrecke zählt, die den gewählten Kreis (Standard 150 m) quert – auch wenn der Zug dort nicht hält.
 - **Die nächsten 5 Züge** (einstellbar 1–20) mit Linie, Kategorie, Betreiber, Richtung, Start/Ziel, Planzeit, geschätzter Zeit, Verspätung und Datenquelle. Gerade durchgefahrene Züge bleiben standardmäßig 3 Minuten als „recently_passed“ sichtbar.
-- **Karte:** Züge, die den Punkt in den nächsten Minuten passieren, als `geo_location`-Marker auf der eingebauten Karte. Gerade durchgefahrene Züge bleiben dort standardmäßig noch 10 Minuten sichtbar (`passed: true`, `train_status: passed`), solange sie im Kartenradius und nicht am Ziel sind. Die Marker werden standardmäßig alle **10 Sekunden** lokal zwischen den Datenabrufen interpoliert (`map_update_seconds`), ohne zusätzliche Netzwerkanfragen.
+- **Karte:** Der festgelegte Standort erscheint als fester Punktmarker (`<Name> (Punkt)`) und die Züge, die den Punkt in den nächsten Minuten passieren, als `geo_location`-Marker auf der eingebauten Karte. Gerade durchgefahrene Züge bleiben dort standardmäßig noch 10 Minuten sichtbar (`passed: true`, `train_status: passed`), solange sie im Kartenradius und nicht am Ziel sind. Die Zugmarker werden standardmäßig alle **10 Sekunden** lokal zwischen den Datenabrufen interpoliert (`map_update_seconds`), ohne zusätzliche Netzwerkanfragen.
 - **Automationen:** Binärsensor „Zug naht“, Event „Zugdurchfahrt“ und ein Blueprint für Benachrichtigungen.
 - **Ohne Zugangsdaten:** nutzt die offenen DELFI-/gtfs.de-Fahrplandaten und den freien GTFS-Realtime-Stream.
 - **Mit DB-API-Marketplace-Zugang:** Hybrid-Modus mit DB OpenBoards als Hauptquelle und GTFS-RT als Lückenfüller (Intervall einstellbar, Standard 180 s).
@@ -117,6 +117,7 @@ Die Entitäten werden unter einem Gerät pro Punkt angelegt, z. B. `Test Bridge`
 | `sensor.<punkt>_data_status` | Diagnose-Sensor | `realtime` oder `schedule_only`, plus Fehler, Datenalter, Indexinfo, `recently_passed_total` |
 | `binary_sensor.<punkt>_train_approaching` | Binärsensor | `on`, sobald der nächste Zug innerhalb der Vorlaufzeit ist |
 | `event.<punkt>_train_passage` | Event | Feuert `passing`, wenn die geschätzte Vorbeifahrt erreicht ist |
+| `geo_location.<punkt>_punkt` | GeoLocation | Fester Marker für den konfigurierten Punkt; immer auf der Karte, solange die Integration geladen ist |
 | `geo_location.*` | GeoLocation | Dynamische Zugmarker auf der Karte; verschwinden, wenn der Zug den Kartenradius verlässt |
 
 ### Attribute eines Zuges
@@ -141,6 +142,8 @@ data_source: "gtfs-rt"       # oder "schedule"
 
 Die GeoLocation-Marker enthalten zusätzlich `latitude`, `longitude`, `gps: false`, `next_stop`, `train_status` (`boarding`, `at_stop`, `en_route`, `approaching`, `passed`), `passed` und `distance_to_point_km`.
 
+Der feste Punktmarker heißt `<Name> (Punkt)` (Entität z. B. `geo_location.test_bridge_punkt`) und trägt `latitude`, `longitude`, `gps: false`, `marker_type: point` sowie `radius` (Erkennungsradius in Metern). Er steht unabhängig von Zug-Updates, Kartenradius und `max_map_trains` still auf der Karte und wird nur beim Entladen/Entfernen der Integration bzw. beim Neuaufbau nach „Neu konfigurieren“ neu angelegt. Einen Radius-Kreis kann die Standard-Kartenkarte nicht zeichnen; der Radius ist als Attribut verfügbar.
+
 Ein Zug, dessen geschätzte Vorbeifahrt länger als 30 Sekunden zurückliegt, gilt nicht mehr als kommend. Er bleibt aber bis zu `recently_passed_minutes` (Standard 3) im Attribut `recently_passed` des Zugliste-Sensors erhalten, mit `passed: true`. `next_train` und der Binärsensor „Zug naht“ verwenden weiterhin nur echte kommende Züge. Hintergrund: Bei Durchfahrten ohne Zwischenhalt kann die lineare Interpolation zwischen zwei Halten um einige Sekunden bis eine knappe Minute danebenliegen; so bleibt der Zug trotzdem identifizierbar.
 
 **Karte:** Durchgefahrene Züge behalten ihren Kartenmarker bis zu `map_passed_minutes` (Standard 10, einstellbar 0–30). Der Marker läuft auf der Strecke weiter, solange der Zug im Kartenradius und noch nicht am Ziel ist. Kommende Züge haben immer Vorrang: Bei Erreichen von `max_map_trains` werden zuerst alle kommenden Marker gezeigt, durchgefahrene füllen nur verbleibende Plätze auf. `map_passed_minutes: 0` entfernt Marker direkt nach der Durchfahrt (nach der 30-Sekunden-Kulanz).
@@ -161,7 +164,7 @@ hours_to_show: 0
 theme_mode: auto
 ```
 
-`geo_location_sources: [railradar]` blendet automatisch alle aktuellen Zugmarker dieser Integration ein – auch neu hinzugekommene –, ohne andere Geräte-Tracker auf der Karte zu zeigen. Alternativ in der Karten-UI unter **Geolocation sources → Source → RailRadar** auswählen. Die Zugmarker werden automatisch hinzugefügt und entfernt. Ein Markdown-Beispiel für die nächsten Züge:
+`geo_location_sources: [railradar]` blendet automatisch den festen Punktmarker und alle aktuellen Zugmarker dieser Integration ein – auch neu hinzugekommene –, ohne andere Geräte-Tracker auf der Karte zu zeigen. Alternativ in der Karten-UI unter **Geolocation sources → Source → RailRadar** auswählen. Die Zugmarker werden automatisch hinzugefügt und entfernt; der Punktmarker bleibt, solange der Eintrag geladen ist. Ein Markdown-Beispiel für die nächsten Züge:
 
 ```yaml
 type: markdown
@@ -264,7 +267,7 @@ Die Position ist daher eine Interpolation entlang der richtigen Strecke – an B
 - **Tram/U-Bahn:** nicht enthalten. Tram wäre nur mit einem zusätzlichen ÖPNV-Datensatz (deutschlandweit 1,3 GB) sinnvoll und ist optional für später vorgemerkt; U-Bahn ist nicht vorgesehen.
 - **Echtzeitabdeckung:** Der freie gtfs.de-Stream enthält Echtzeitdaten nur für die dort gelisteten Verbünde/Unternehmen. Andere Züge erscheinen pünktlich nach Fahrplan mit `realtime: false`.
 - **Fahrplanaktualität:** Kurzfristige Fahrplanänderungen werden erst mit der nächsten Fahrplan-Aktualisierung (Standard 7 Tage) übernommen. Der Vorschauzeitraum des Feeds beträgt 30 Tage.
-- **Kartenmarker:** Nur Züge, die den Punkt in den nächsten Minuten passieren und sich im Kartenradius befinden. Es werden nicht alle Züge Deutschlands gleichzeitig angezeigt.
+- **Kartenmarker:** Der feste Punktmarker ist immer sichtbar; Zugmarker nur für Züge, die den Punkt in den nächsten Minuten passieren und sich im Kartenradius befinden. Es werden nicht alle Züge Deutschlands gleichzeitig angezeigt.
 - **Interpolation:** Bei Umleitungen, Ersatzverkehren oder fehlerhaften Shapes kann die Position oder Vorbeifahrtzeit abweichen. Ausfälle werden nur erkannt, wenn der GTFS-RT-Feed sie meldet.
 - **DB OpenBoards:** Die Anbindung ist implementiert, konnte aber noch nicht mit echten Zugangsdaten getestet werden, weil der DB API Marketplace zum Entwicklungszeitpunkt im Wartungsmodus war. Die Zuordnung nutzt Linienname + Planzeit (±4 min) an den Nachbarhalten. Halte ohne EVA-Zuordnung im OpenStation-Verzeichnis (z. B. manche S-Bahn-Endpunkte mit abweichendem Namen) werden nicht abgefragt; im Hybrid-Modus übernimmt für diese Züge GTFS-RT. Einzelne OpenBoards-Ausfälle werden nur dann als Gesamtausfahrt gewertet, wenn beide Ankerhalte ausgefallen sind.
 - **DB-OpenBoards-Kontingent:** Free-Tarif mit 10 Anfragen/s; bei sehr dicht befahrenen Punkten mit vielen Anschlussbahnhöfen kann eine Aktualisierung mehrere Sekunden dauern (maximal 60 Bahnhöfe, 5 parallel).
@@ -281,7 +284,7 @@ Die Position ist daher eine Interpolation entlang der richtigen Strecke – an B
 |---|---|
 | `No trains found at …` (Reparaturhinweis) | Koordinate/Radius prüfen. Liegt der Punkt nicht auf einer Strecke, erscheint der Hinweis. Beim ersten Start ggf. warten, bis der Index fertig ist. |
 | Sensor `unknown`, Status `schedule_only` | Echtzeitquelle nicht erreichbar oder veraltet; Datenstatus-Attribute `realtime_error` prüfen. Die Fahrplananzeige bleibt verfügbar. |
-| Keine Kartenmarker | Kartenradius > 0? Züge müssen bereits fahren (nicht vor Abfahrt) und innerhalb des Radius sein. |
+| Keine Kartenmarker | Kartenradius > 0? Züge müssen bereits fahren (nicht vor Abfahrt) und innerhalb des Radius sein. Der feste Punktmarker (`marker_type: point`) ist unabhängig davon sichtbar, solange der Eintrag geladen ist. |
 | Ersteinrichtung dauert lange | Normal: zwei Fahrplandateien werden geladen und indexiert. Logs unter **Einstellungen → System → Protokolle** nach „RailRadar“ durchsuchen. |
 | Index veraltet | Option „Fahrplan aktualisieren“ verringern oder Eintrag neu laden. |
 
@@ -302,7 +305,7 @@ python3 -m venv .venv
 .venv/bin/ruff check custom_components tests scripts
 ```
 
-Aktueller Stand: 109 Tests, 98 % Abdeckung, mypy strict und ruff ohne Befunde. Die Tests verwenden synthetische GTFS-, GTFS-RT-, OpenBoards- und OpenStation-Daten (kein Netzwerk nötig). Details zur Mitarbeit stehen in [`CONTRIBUTING.md`](CONTRIBUTING.md), die CI-Ausführung in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Manueller Test mit echten Daten:
+Aktueller Stand: 115 Tests, 98 % Abdeckung, mypy strict und ruff ohne Befunde. Die Tests verwenden synthetische GTFS-, GTFS-RT-, OpenBoards- und OpenStation-Daten (kein Netzwerk nötig). Details zur Mitarbeit stehen in [`CONTRIBUTING.md`](CONTRIBUTING.md), die CI-Ausführung in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Manueller Test mit echten Daten:
 
 ```bash
 python scripts/live_probe.py --lat 48.1416 --lon 11.5360 --radius 150

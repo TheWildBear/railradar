@@ -72,6 +72,7 @@ async def test_setup_creates_entities(hass: HomeAssistant, entry, index_mock, fr
     assert f"{entry.entry_id}_data_status" in unique_ids
     assert f"{entry.entry_id}_train_approaching" in unique_ids
     assert f"{entry.entry_id}_passage" in unique_ids
+    assert f"{entry.entry_id}_point" in unique_ids
     # Two trains are currently on the move near the point (RE1 twice; ICE has
     # not departed yet).
     geo_ids = {uid for uid in unique_ids if uid.startswith(f"{entry.entry_id}_rv:")}
@@ -122,7 +123,10 @@ async def test_setup_creates_entities(hass: HomeAssistant, entry, index_mock, fr
     assert status_state.attributes["realtime_error"] is None
 
     geo_states = [
-        state for state in hass.states.async_all("geo_location") if state.attributes.get("source") == DOMAIN
+        state
+        for state in hass.states.async_all("geo_location")
+        if state.attributes.get("source") == DOMAIN
+        and state.attributes.get("marker_type") != "point"
     ]
     assert len(geo_states) == 2
     for state in geo_states:
@@ -131,6 +135,15 @@ async def test_setup_creates_entities(hass: HomeAssistant, entry, index_mock, fr
         assert "latitude" in state.attributes
         assert "longitude" in state.attributes
         assert state.attributes["latitude"] == pytest.approx(48.0, abs=0.01)
+
+    point_state = hass.states.get("geo_location.test_bridge_punkt")
+    assert point_state is not None
+    assert point_state.attributes["source"] == DOMAIN
+    assert point_state.attributes["marker_type"] == "point"
+    assert point_state.attributes["radius"] == 150.0
+    assert point_state.attributes["gps"] is False
+    assert point_state.attributes["latitude"] == pytest.approx(48.0)
+    assert point_state.attributes["longitude"] == pytest.approx(11.02)
 
 
 async def test_rt_failure_keeps_schedule(hass: HomeAssistant, entry, index_mock, frozen_time) -> None:
@@ -180,6 +193,19 @@ async def test_static_rebuild_failure_keeps_old_index(hass: HomeAssistant, entry
     assert coordinator.data is not None
     assert len(coordinator.data.upcoming) == 3
     assert "keeping the existing index" in caplog.text
+    issue_id = f"static_refresh_{entry.entry_id}"
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, issue_id)
+    assert issue is not None
+    assert issue.translation_key == "static_refresh_failed"
+    assert issue.translation_placeholders == {
+        "name": "Test Bridge",
+        "error": "download failed",
+    }
+
+    # The next successful refresh clears the repair issue.
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
 
 
 async def test_event_fires_when_train_passed(hass: HomeAssistant, entry, index_mock, frozen_time) -> None:
@@ -282,7 +308,7 @@ async def test_unload_and_remove_cleanup(hass: HomeAssistant, entry, index_mock,
     geo_before = [
         state for state in hass.states.async_all("geo_location") if state.attributes.get("source") == DOMAIN
     ]
-    assert len(geo_before) == 2
+    assert len(geo_before) == 3
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
@@ -297,6 +323,7 @@ async def test_unload_and_remove_cleanup(hass: HomeAssistant, entry, index_mock,
         entity
         for entity in er.async_entries_for_config_entry(ent_reg, entry.entry_id)
         if entity.unique_id.startswith(f"{entry.entry_id}_rv:")
+        or entity.unique_id == f"{entry.entry_id}_point"
     ] == []
 
     with patch.object(FeedManager, "async_remove_index") as remove_mock:
@@ -499,11 +526,12 @@ async def test_point_change_is_detected(hass: HomeAssistant, entry, index_mock, 
 
 
 def _map_states(hass: HomeAssistant) -> dict[str, object]:
-    """Return RailRadar geo_location states keyed by trip_id."""
+    """Return RailRadar train geo_location states keyed by trip_id."""
     return {
         state.attributes.get("trip_id"): state
         for state in hass.states.async_all("geo_location")
         if state.attributes.get("source") == DOMAIN
+        and state.attributes.get("marker_type") != "point"
     }
 
 
@@ -601,6 +629,44 @@ async def _fire_tick(hass: HomeAssistant, frozen_time, when: str) -> None:
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
+async def test_point_marker_stays_on_map(
+    hass: HomeAssistant, entry, index_mock, frozen_time
+) -> None:
+    """The configured point is a permanent marker independent of train updates."""
+    await _setup(hass, entry)
+    state = hass.states.get("geo_location.test_bridge_punkt")
+    assert state is not None
+    assert state.attributes["source"] == DOMAIN
+    assert state.attributes["marker_type"] == "point"
+    assert state.attributes["radius"] == 150.0
+    assert state.attributes["latitude"] == pytest.approx(48.0)
+    assert state.attributes["longitude"] == pytest.approx(11.02)
+    assert state.attributes["friendly_name"] == "Test Bridge (Punkt)"
+    ent_reg = er.async_get(hass)
+    entity = ent_reg.async_get("geo_location.test_bridge_punkt")
+    assert entity is not None
+    assert entity.unique_id == f"{entry.entry_id}_point"
+
+    # Neither refreshes nor map ticks rewrite the stationary point marker.
+    last_changed = state.last_changed
+    coordinator = entry.runtime_data
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    await _fire_tick(hass, frozen_time, "2026-12-27T07:10:40+00:00")
+    still = hass.states.get("geo_location.test_bridge_punkt")
+    assert still is not None
+    assert still.last_changed == last_changed
+
+    # Turning off the train map (radius 0) removes train markers only.
+    coordinator.map_radius_km = 0.0
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert _map_states(hass) == {}
+    remaining = hass.states.get("geo_location.test_bridge_punkt")
+    assert remaining is not None
+    assert remaining.attributes["marker_type"] == "point"
+
+
 async def test_map_tick_moves_markers_without_data_refresh(
     hass: HomeAssistant, entry, index_mock, frozen_time
 ) -> None:
@@ -662,7 +728,7 @@ async def test_map_tick_moves_markers_without_data_refresh(
             for state in hass.states.async_all("geo_location")
             if state.attributes.get("source") == DOMAIN
         ]
-        assert len(markers) == 2
+        assert len(markers) == 3
 
 
 async def test_map_tick_option_zero_and_reschedule(

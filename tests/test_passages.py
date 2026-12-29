@@ -5,6 +5,8 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime
 
+import pytest
+
 from custom_components.railradar.passages import (
     compute_passages,
     compute_positions,
@@ -450,3 +452,127 @@ def test_map_passed_window(index_path, rt_feed) -> None:
         map_passed_minutes=0,
     )
     assert "rv:T_EXTRA" not in {p.passage.trip_key for p in positions0}
+
+
+def test_dwelling_train_uses_current_stop_bearing() -> None:
+    """A dwelling marker derives its bearing from the current stop, not the origin."""
+    from datetime import date
+    from zoneinfo import ZoneInfo
+
+    from custom_components.railradar.models import (
+        Crossing,
+        Passage,
+        ShapeRecord,
+        StopTime,
+        TripRecord,
+    )
+    from custom_components.railradar.passages import compute_map_position
+
+    midnight = datetime(2026, 12, 27, tzinfo=ZoneInfo("Europe/Berlin")).timestamp()
+    stops = (
+        StopTime(0, "A", "Alpha", 48.0, 11.0, 0, 0, 0),
+        StopTime(1, "B", "Beta", 48.0, 11.01, 1000, 2000, 750),
+        StopTime(2, "C", "Gamma", 48.01, 11.01, 3000, 3000, 1860),
+    )
+    crossing = Crossing(750, 48.0, 11.01, 90)
+    trip = TripRecord(
+        trip_key="rv:T_BEND",
+        feed="rv",
+        trip_id="T_BEND",
+        service_key="WEEK",
+        shape_id="BEND",
+        line="RE1",
+        category="RE",
+        category_group="regional",
+        operator="DB",
+        route_type=2,
+        crossing=crossing,
+        pass_secs=2500,
+        prev_seq=1,
+        next_seq=2,
+        prev_dep_secs=2000,
+        next_arr_secs=3000,
+        origin="Alpha",
+        destination="Gamma",
+        stops=stops,
+    )
+    planned = datetime.fromtimestamp(midnight + 2500, tz=UTC)
+    passage = Passage(
+        trip_key=trip.trip_key,
+        feed=trip.feed,
+        trip_id=trip.trip_id,
+        service_date=date(2026, 12, 27),
+        line=trip.line,
+        category=trip.category,
+        category_group=trip.category_group,
+        operator=trip.operator,
+        origin=trip.origin,
+        destination=trip.destination,
+        bearing=90.0,
+        direction="E",
+        planned=planned,
+        estimated=planned,
+        delay_seconds=0,
+        cancelled=False,
+        realtime=False,
+        data_source="schedule",
+        trip=trip,
+    )
+    shape = ShapeRecord(
+        "BEND",
+        ((48.0, 11.0, 0.0), (48.0, 11.01, 750.0), (48.01, 11.01, 1860.0)),
+        crossing,
+    )
+    now = datetime.fromtimestamp(midnight + 1500, tz=UTC)
+    position = compute_map_position(
+        passage,
+        shape,
+        now,
+        point_lat=48.005,
+        point_lon=11.01,
+        map_radius_km=20,
+    )
+    assert position is not None
+    assert position.status == "at_stop"
+    assert position.next_stop == "Gamma"
+    # The outgoing segment points north; the old bug used the origin segment (east).
+    assert position.bearing == pytest.approx(0.0, abs=1.0)
+
+
+def test_tick_positions_uses_cache_without_database(index_path, rt_feed) -> None:
+    """With every shape cached, a map tick does not open the index database."""
+    from pathlib import Path
+
+    from custom_components.railradar.coordinator import (
+        compute_from_index,
+        compute_tick_positions,
+    )
+
+    now = datetime(2026, 12, 27, 7, 11, tzinfo=UTC)
+    cache = {}
+    _, passages, positions = compute_from_index(
+        index_path,
+        now,
+        latitude=48.0,
+        longitude=11.02,
+        horizon_minutes=180,
+        categories={"regional", "sbahn", "long_distance"},
+        map_radius_km=20,
+        max_map_trains=10,
+        rt_feed=rt_feed,
+        shape_cache=cache,
+    )
+    assert cache and positions
+    tick = compute_tick_positions(
+        Path("/nonexistent/railradar/index.sqlite"),
+        passages,
+        cache,
+        now,
+        latitude=48.0,
+        longitude=11.02,
+        map_radius_km=20,
+        max_map_trains=10,
+        map_passed_minutes=10,
+        rt_feed=rt_feed,
+    )
+    assert {p.entity_key for p in tick} == {p.entity_key for p in positions}

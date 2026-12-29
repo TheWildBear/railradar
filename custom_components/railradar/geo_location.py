@@ -7,6 +7,9 @@ a geolocation *source*. RailRadar uses the second approach: every marker has
 
 Entity lifecycle
 ----------------
+* A fixed marker for the configured observation point (bridge, station, ...)
+  is created once at setup and stays on the map while the entry is loaded. It
+  is independent of train updates and never counts towards ``max_map_trains``.
 * The coordinator update listener adds a marker for each entry in
   ``PointData.map_trains``. The coordinator's local map ticker calls the same
   handler between full data refreshes, so markers move smoothly along their
@@ -64,14 +67,17 @@ class RailRadarGeoManager:
         self.hass = hass
         self.coordinator = coordinator
         self._entities: dict[str, RailRadarTrainMarker] = {}
+        self._point_entity: RailRadarPointMarker | None = None
         self._add_entities: AddEntitiesCallback | None = None
         self._unsub: Callable[[], None] | None = None
         self._unsub_map: Callable[[], None] | None = None
         self._stopped = False
 
     async def async_start(self, async_add_entities: AddEntitiesCallback) -> None:
-        """Start listening for coordinator updates and map ticks."""
+        """Start listening for coordinator updates and add the fixed point marker."""
         self._add_entities = async_add_entities
+        self._point_entity = RailRadarPointMarker(self.coordinator)
+        async_add_entities([self._point_entity])
         self._unsub = self.coordinator.async_add_listener(self._handle_update)
         self._unsub_map = self.coordinator.async_add_map_listener(self._handle_update)
         if self.coordinator.data is not None:
@@ -86,12 +92,19 @@ class RailRadarGeoManager:
         if self._unsub_map is not None:
             self._unsub_map()
             self._unsub_map = None
-        entities = list(self._entities.values())
+        entities: list[RailRadarTrainMarker | RailRadarPointMarker] = list(
+            self._entities.values()
+        )
         self._entities.clear()
+        if self._point_entity is not None:
+            entities.append(self._point_entity)
+            self._point_entity = None
         for entity in entities:
             await self._remove_entity(entity)
 
-    async def _remove_entity(self, entity: RailRadarTrainMarker) -> None:
+    async def _remove_entity(
+        self, entity: RailRadarTrainMarker | RailRadarPointMarker
+    ) -> None:
         entity_id = entity.entity_id
         await entity.async_remove(force_remove=True)
         if entity_id:
@@ -123,6 +136,37 @@ class RailRadarGeoManager:
                 continue
             entity = self._entities.pop(key)
             self.hass.async_create_task(self._remove_entity(entity))
+
+
+class RailRadarPointMarker(GeolocationEvent):
+    """The configured observation point, shown permanently on the map."""
+
+    _attr_should_poll = False
+    _attr_has_entity_name = False
+    _attr_source = DOMAIN
+    _attr_unit_of_measurement = UnitOfLength.KILOMETERS
+
+    def __init__(self, coordinator: RailRadarCoordinator) -> None:
+        """Initialise the fixed marker from the config entry point."""
+        self.coordinator = coordinator
+        self._attr_unique_id = f"{coordinator.entry.entry_id}_point"
+        self._attr_name = f"{coordinator.entry.title} (Punkt)"
+        self._attr_latitude = coordinator.latitude
+        self._attr_longitude = coordinator.longitude
+        home_lat = coordinator.hass.config.latitude
+        home_lon = coordinator.hass.config.longitude
+        self._attr_distance = round(
+            haversine_m(
+                home_lat, home_lon, coordinator.latitude, coordinator.longitude
+            )
+            / 1000.0,
+            2,
+        )
+        self._attr_extra_state_attributes = {
+            "marker_type": "point",
+            "radius": coordinator.radius,
+            "gps": False,
+        }
 
 
 class RailRadarTrainMarker(GeolocationEvent):

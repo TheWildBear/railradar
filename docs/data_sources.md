@@ -49,7 +49,7 @@ Bekannte Lücke: Einige GTFS-Haltestellen heißen anders als der DB-Bahnhof (z. 
 
 ## DB OpenBoards
 
-OpenBoards ist der Nachfolger der Bahnhofstafeln im DB API Marketplace. Der Free-Tarif erlaubt 10 Anfragen pro Sekunde, 24/7, ohne zugesicherte Servicezeit. Voraussetzung ist ein DB-Kundenkonto und ein Abonnement des Produkts.
+OpenBoards ist der Nachfolger der Bahnhofstafeln im DB API Marketplace. Der Free-Tarif erlaubt 10 Anfragen pro Sekunde, 24/7, ohne zugesicherte Servicezeit. Voraussetzung ist ein DB-Kundenkonto und ein Abonnement des Produkts. Bei HTTP 401/403 pausiert RailRadar weitere OpenBoards-Anfragen für 5 Minuten und zeigt einen Reparaturhinweis; im Hybrid-/Auto-Modus liefert GTFS-RT weiter.
 
 ### Ablauf
 

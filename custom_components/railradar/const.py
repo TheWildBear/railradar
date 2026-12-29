@@ -32,7 +32,7 @@ from typing import Final
 
 DOMAIN: Final = "railradar"
 NAME: Final = "RailRadar"
-VERSION: Final = "0.5.0"
+VERSION: Final = "0.6.0"
 
 # Data sources (all public, no API key required).
 GTFS_FEEDS: Final = {

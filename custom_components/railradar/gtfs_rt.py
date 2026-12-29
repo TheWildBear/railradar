@@ -247,19 +247,46 @@ def effective_stop_times(
     return result
 
 
-def is_trip_cancelled(rt_trip: RtTripUpdate | None) -> bool:
-    """Return whether the realtime data marks the whole trip as cancelled."""
+def is_trip_cancelled(
+    rt_trip: RtTripUpdate | None, trip: TripRecord | None = None
+) -> bool:
+    """Return whether the realtime data marks the whole trip as cancelled.
+
+    A trip-level cancellation/deletion always counts. If only stop updates
+    are present, every reported stop must be skipped. With ``trip`` given,
+    the updates must additionally cover *all* stops of the trip: feeds often
+    report just the skipped stop for an otherwise running train, and that
+    must not make the entire train disappear.
+    """
     if rt_trip is None:
         return False
     if rt_trip.schedule_relationship in (TRIP_CANCELED, TRIP_DELETED):
         return True
     if not rt_trip.stop_updates:
         return False
-    # If every reported stop is skipped/cancelled, nothing is left to ride.
-    return all(
+    if not all(
         update.schedule_relationship in (STOP_SKIPPED, STOP_UNSCHEDULED)
         for update in rt_trip.stop_updates
-    )
+    ):
+        return False
+    if trip is None:
+        return True
+    if not trip.stops:
+        return False
+    seq_to_index = {stop.seq: idx for idx, stop in enumerate(trip.stops)}
+    stop_id_to_index: dict[str, int] = {}
+    for idx, stop in enumerate(trip.stops):
+        stop_id_to_index.setdefault(stop.stop_id, idx)
+    covered: set[int] = set()
+    for update in rt_trip.stop_updates:
+        matched_idx: int | None = None
+        if update.stop_sequence is not None:
+            matched_idx = seq_to_index.get(update.stop_sequence)
+        if matched_idx is None and update.stop_id:
+            matched_idx = stop_id_to_index.get(update.stop_id)
+        if matched_idx is not None:
+            covered.add(matched_idx)
+    return len(covered) == len(trip.stops)
 
 
 def crossing_estimate(
@@ -273,7 +300,7 @@ def crossing_estimate(
     where ``estimated_offset_secs`` is relative to the service-day midnight
     epoch.
     """
-    cancelled = is_trip_cancelled(rt_trip)
+    cancelled = is_trip_cancelled(rt_trip, trip)
     if rt_trip is None:
         return 0, False, False, trip.pass_secs
     effective = effective_stop_times(trip, rt_trip, midnight_epoch)

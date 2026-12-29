@@ -164,6 +164,8 @@ async def test_ensure_index_keeps_old_on_download_failure(hass: HomeAssistant, t
     assert result == path
     assert path.read_bytes() == b"old-index"
     warn_mock.assert_called_once()
+    assert manager.last_index_error("old_entry") is not None
+    assert "offline" in (manager.last_index_error("old_entry") or "")
 
 
 async def test_ensure_index_raises_without_index_on_failure(hass: HomeAssistant, tmp_path) -> None:

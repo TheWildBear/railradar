@@ -21,7 +21,7 @@ Legende: ✅ umgesetzt · ➖ nicht anwendbar (begründet) · ⏳ offen
 | `docs-installation-instructions` | ✅ | README „Installation“ und „Einrichtung“. |
 | `docs-removal-instructions` | ✅ | README „Deinstallation“; Entfernen löscht auch den Index. |
 | `docs-triggers` | ➖ | Keine eigenen Trigger; Event-Entität und Binärsensor sind dokumentiert. |
-| `entity-event-setup` | ✅ | Dynamische Marker werden über Coordinator-Listener in `geo_location.py` verwaltet und beim Unload entfernt; keine manuellen Bus-Abos. |
+| `entity-event-setup` | ✅ | Fester Punktmarker und dynamische Zugmarker werden in `geo_location.py` über die Plattform bzw. Coordinator-Listener verwaltet und beim Unload entfernt; keine manuellen Bus-Abos. |
 | `entity-unique-id` | ✅ | Alle Entitäten setzen `unique_id` aus Entry-ID und stabilem Schlüssel (Fahrt + Servicedatum bei Markern). |
 | `has-entity-name` | ✅ | Statische Entitäten: `_attr_has_entity_name = True`; GeoLocation-Marker tragen ihren Zugnamen (dynamische externe Ereignisse). |
 | `runtime-data` | ✅ | Coordinator liegt in `entry.runtime_data`; gemeinsamer FeedManager in `hass.data[DOMAIN]`. |
@@ -67,7 +67,7 @@ Legende: ✅ umgesetzt · ➖ nicht anwendbar (begründet) · ⏳ offen
 | `exception-translations` | ✅ | Alle `ServiceValidationError`s nutzen `translation_domain` + `translation_key`. |
 | `icon-translations` | ✅ | `icons.json` für Sensor, Binärsensor und Event. |
 | `reconfiguration-flow` | ✅ | Name, Koordinate und Radius änderbar; Index wird bei geändertem Punkt automatisch neu gebaut. |
-| `repair-issues` | ✅ | Reparaturhinweis `no_trips`, wenn kein Zug den Kreis quert; verschwindet automatisch, sobald Züge gefunden werden. |
+| `repair-issues` | ✅ | Reparaturhinweise `no_trips` (kein Zug quert den Kreis), `openboards_auth_failed` (Zugangsdaten abgelehnt, mit 5-Minuten-Backoff) und `static_refresh_failed` (alter Index bleibt aktiv); verschwinden automatisch nach erfolgreicher Aktualisierung. |
 | `stale-devices` | ➖ | Geräte gehören fest zu einem Konfigurationseintrag und werden mit diesem entfernt. |
 
 ## Platinum (3)
@@ -93,9 +93,11 @@ Die Suite unter `tests/` verwendet ausschließlich synthetische GTFS- und GTFS-R
 - Hybrid: Zusammenführen beider Feeds, Priorität pro Fahrt, Erhalt von GTFS-Gesamtausfahrten, 180-s-Lückenfüller-Intervall, Cache-Fallback, Quellen-Zähler und Ausfall-/Erholungsprotokollierung
 - Durchgefahrene Züge: `recently_passed`-Fenster (Standard 3 min, 0 deaktiviert) und separates Karten-Nachlauf-Fenster `map_passed_minutes` (Standard 10 min, 0–30, 0 deaktiviert), `passed`-Flag, `train_status: passed`, Vorrang kommender vor durchgefahrenen Markern, Trennung von kommenden Zügen (nächster Zug, „Zug naht“) und durchgefahrenen Zügen
 - Live-Optionen: Speichern von Optionen aktualisiert den Coordinator ohne Reload (Entitäten bleiben verfügbar); nur eine Änderung von Punkt/Radius lädt den Eintrag neu
-- Karten-Tick: lokale Marker-Interpolation alle 10 s (einstellbar 0–60 s) ohne Netzwerkzugriffe, Shape-Cache, keine Schreibvorgänge für unveränderte Marker, sauberes Beenden beim Unload und Neuplanung bei Optionsänderungen
+- Karten-Tick: lokale Marker-Interpolation alle 10 s (einstellbar 0–60 s) ohne Netzwerkzugriffe, Shape-Cache ohne SQLite-Zugriff im Normalfall, keine Schreibvorgänge für unveränderte Marker, sauberes Beenden beim Unload und Neuplanung bei Optionsänderungen
+- Fester Punktmarker: Koordinaten, Attribute (`marker_type: point`, `radius`, `gps: false`), Unique ID, kein Umschreiben bei Refresh/Karten-Tick, Verbleib bei Kartenradius 0, Aufräumen beim Unload
+- Korrektheit/Resilienz: Halt-Richtung an Zwischenhalten, Teil-Ausfall vs. Gesamtausfall, paralleler Hybrid-Abruf, OpenBoards-Auth-Backoff und Reparaturhinweise, geblockte Download-Schreibvorgänge
 
-Aktueller Stand (28.12.2026): **109 Tests grün, 98 % Gesamtabdeckung**, jedes Modul mindestens 95 % (`coordinator.py` 95 %; `feed_manager.py`, `openstation.py` 96 %; `gtfs_static.py` 97 %; `config_flow.py`, `openboards.py`, `gtfs_rt.py`, `passages.py`, `models.py`, `geo.py`, `geo_location.py` 99 %; `sensor.py`, `binary_sensor.py`, `event.py`, `entity.py`, `diagnostics.py`, `const.py` 100 %). Reproduzierbar mit:
+Aktueller Stand (29.12.2026): **115 Tests grün, 98 % Gesamtabdeckung**, jedes Modul mindestens 95 % (`coordinator.py`, `feed_manager.py` 95 %; `openstation.py` 96 %; `gtfs_static.py` 97 %; `config_flow.py`, `openboards.py`, `gtfs_rt.py`, `passages.py`, `models.py`, `geo.py`, `geo_location.py` 99 %; `sensor.py`, `binary_sensor.py`, `event.py`, `entity.py`, `diagnostics.py`, `const.py` 100 %). Reproduzierbar mit:
 
 ```bash
 .venv/bin/pytest -q --cov=custom_components.railradar --cov-report=term-missing

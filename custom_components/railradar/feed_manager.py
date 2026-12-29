@@ -53,6 +53,7 @@ _LOGGER = logging.getLogger(__name__)
 USER_AGENT = f"RailRadar/{VERSION} (Home Assistant custom integration)"
 DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=900, sock_read=120)
 META_SAVE_INTERVAL = 3600.0
+STREAM_FLUSH_BYTES = 4 * 1024 * 1024
 
 
 def _write_chunk(path: Path, data: bytes, first: bool) -> None:
@@ -76,6 +77,7 @@ class FeedManager:
         self._feed_lock = asyncio.Lock()
         self._index_locks: dict[str, asyncio.Lock] = {}
         self._meta_cache: dict[str, Any] | None = None
+        self._index_errors: dict[str, str] = {}
         self._station_lock = asyncio.Lock()
         self._station_cache: StationDirectory | None = None
         self._station_checked_at = 0.0
@@ -83,6 +85,37 @@ class FeedManager:
     def index_path(self, entry_id: str) -> Path:
         """Return the index database path for a config entry."""
         return self.cache_dir / f"index_{entry_id}.sqlite"
+
+    def last_index_error(self, entry_id: str) -> str | None:
+        """Return why the last index refresh fell back to an existing index."""
+        return self._index_errors.get(entry_id)
+
+    async def _async_stream_response(
+        self, resp: aiohttp.ClientResponse, path: Path, label: str
+    ) -> None:
+        """Stream a response body to disk in larger chunks.
+
+        Chunks are batched in memory up to ``STREAM_FLUSH_BYTES`` so the
+        executor opens and closes the file far fewer times than for every
+        network chunk.
+        """
+        buffer = bytearray()
+        first = True
+        async for chunk in resp.content.iter_chunked(256 * 1024):
+            buffer.extend(chunk)
+            if len(buffer) >= STREAM_FLUSH_BYTES:
+                await self.hass.async_add_executor_job(
+                    _write_chunk, path, bytes(buffer), first
+                )
+                first = False
+                buffer.clear()
+        if buffer:
+            await self.hass.async_add_executor_job(
+                _write_chunk, path, bytes(buffer), first
+            )
+            first = False
+        if first:
+            raise OSError(f"{label} download returned an empty body")
 
     def _lock_for(self, entry_id: str) -> asyncio.Lock:
         return self._index_locks.setdefault(entry_id, asyncio.Lock())
@@ -163,12 +196,7 @@ class FeedManager:
             resp.raise_for_status()
             tmp = path.with_suffix(".part")
             await self._async_ensure_dirs()
-            first = True
-            async for chunk in resp.content.iter_chunked(256 * 1024):
-                await self.hass.async_add_executor_job(_write_chunk, tmp, chunk, first)
-                first = False
-            if first:
-                raise OSError("Static feed download returned an empty body")
+            await self._async_stream_response(resp, tmp, "Static feed")
             await self.hass.async_add_executor_job(os.replace, tmp, path)
             new_etag = resp.headers.get("ETag")
             if new_etag:
@@ -202,6 +230,7 @@ class FeedManager:
                 and abs(meta.longitude - longitude) < 1e-7
                 and abs(meta.radius - radius) < 0.01
             ):
+                self._index_errors.pop(entry_id, None)
                 return path
             async with self._feed_lock:
                 # Another entry may have just rebuilt this index while we waited.
@@ -214,6 +243,7 @@ class FeedManager:
                     and abs(meta.longitude - longitude) < 1e-7
                     and abs(meta.radius - radius) < 0.01
                 ):
+                    self._index_errors.pop(entry_id, None)
                     return path
                 await self._async_ensure_dirs()
                 feed_paths: dict[str, Path] = {}
@@ -238,12 +268,15 @@ class FeedManager:
                 except Exception as err:
                     # A partial feed set must never replace a working index.
                     if path.exists():
+                        self._index_errors[entry_id] = str(err)
                         _LOGGER.warning(
                             "RailRadar static refresh failed, keeping the existing index: %s",
                             err,
                         )
                         return path
+                    self._index_errors.pop(entry_id, None)
                     raise
+                self._index_errors.pop(entry_id, None)
                 _LOGGER.info(
                     "RailRadar index ready: %d trips on %d shapes (feed %s)",
                     new_meta.trip_count,
@@ -318,14 +351,9 @@ class FeedManager:
                     auto_decompress=False,
                 ) as resp:
                     resp.raise_for_status()
-                    first = True
-                    async for chunk in resp.content.iter_chunked(256 * 1024):
-                        await self.hass.async_add_executor_job(
-                            _write_chunk, xml_path, chunk, first
-                        )
-                        first = False
-                if first:
-                    raise OSError("OpenStation download returned an empty body")
+                    await self._async_stream_response(
+                        resp, xml_path, "OpenStation"
+                    )
                 pairs = await self.hass.async_add_executor_job(
                     parse_openstation_netex, xml_path
                 )
@@ -358,6 +386,7 @@ class FeedManager:
 
     async def async_remove_index(self, entry_id: str) -> None:
         """Remove the cached index for a deleted config entry."""
+        self._index_errors.pop(entry_id, None)
         path = self.index_path(entry_id)
 
         def _remove() -> None:

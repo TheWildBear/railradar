@@ -44,7 +44,7 @@ RailRadar läuft vollständig in Home Assistant. Es gibt kein Backend, keine Dat
 | `sensor.py` | Nächster Zug, Liste, Datenstatus | Event-Loop |
 | `binary_sensor.py` | „Zug naht“ | Event-Loop |
 | `event.py` | Durchfahrtsereignis | Event-Loop |
-| `geo_location.py` | Dynamische Kartenmarker inkl. Aufräumen | Event-Loop |
+| `geo_location.py` | Fester Punktmarker und dynamische Zugmarker inkl. Aufräumen | Event-Loop |
 | `entity.py` | Gemeinsame Basisklasse, Gerätebeschreibung | – |
 | `models.py` | Typisierte Datenmodelle | – |
 | `geo.py` | Distanz-, Projektions- und Shape-Helfer | – |
@@ -54,13 +54,13 @@ RailRadar läuft vollständig in Home Assistant. Es gibt kein Backend, keine Dat
 
 1. **Index:** `FeedManager.async_ensure_index` prüft das Meta-Alter und die Koordinaten des vorhandenen SQLite-Index. Ist er frisch, wird nichts geladen. Sonst werden fehlende/veraltete GTFS-ZIPs bedingt per ETag geladen, der Index in `index_<entry_id>.sqlite.building` gebaut und atomar umbenannt. Ein Fehler lässt einen bestehenden Index unangetastet.
 2. **Live-Daten:** `_async_fetch_live` wählt anhand von `live_mode` und vorhandenen Zugangsdaten die Quelle(n).
-   - **Hybrid:** OpenBoards wird immer versucht. GTFS-RT wird nur geladen, wenn `now - _gtfs_fetched_at >= gtfs_fill_interval_seconds` (Standard 180 s) oder noch kein Feed vorhanden ist. Beide Feeds werden in `merge_feeds` zusammengeführt.
+   - **Hybrid:** OpenBoards wird immer versucht. GTFS-RT wird nur geladen, wenn `now - _gtfs_fetched_at >= gtfs_fill_interval_seconds` (Standard 180 s) oder noch kein Feed vorhanden ist; ist er fällig, laufen beide Abrufe parallel (`asyncio.gather`). Beide Feeds werden in `merge_feeds` zusammengeführt. Abgelehnte OpenBoards-Zugangsdaten pausieren weitere Versuche 5 Minuten und lösen einen Reparaturhinweis aus.
    - **Auto:** OpenBoards mit GTFS-RT-Fallback, nie parallel.
    - **OpenBoards:** nur OpenBoards.
    - **GTFS-RT:** nur der freie Feed, immer im Coordinator-Intervall.
 3. **Berechnung:** `compute_from_index` öffnet den Index read-only, lädt Kalender und aktive Fahrten, wendet Echtzeit an und liefert `Passage`-Objekte sowie `TrainPosition`-Marker. Züge, deren geschätzte Vorbeifahrt zwischen 30 Sekunden und `recently_passed_minutes` zurückliegt, tragen `passed=True`: Sie landen in `PointData.recently_passed` statt in `upcoming`, und nur kommende Züge werden an `compute_positions` übergeben.
 4. **Zähler:** Der Coordinator zählt, wie viele kommende Züge aus OpenBoards und wie viele aus dem GTFS-RT-Lückenfüller stammen, und wie alt der GTFS-RT-Feed ist.
-5. **Lokaler Karten-Tick:** Ein separater `async_track_time_interval`-Timer (Intervall `map_update_seconds`, Standard 10 s) ruft `_async_map_tick` auf. Er berechnet nur Kartenpositionen aus den zwischengespeicherten Passagen, Shapes und dem letzten RT-Feed (`compute_tick_positions`) – ohne HTTP, ohne Passagen-Neuberechnung, ohne Sensor-Updates. Shapes werden in einem Coordinator-Cache gehalten; nur neu benötigte Shapes werden aus SQLite gelesen. Danach werden ausschließlich die `geo_location`-Marker aktualisiert, und nur wenn sich Position oder Status geändert hat. Der Timer wird beim Unload beendet und bei Optionsänderungen neu geplant.
+5. **Lokaler Karten-Tick:** Ein separater `async_track_time_interval`-Timer (Intervall `map_update_seconds`, Standard 10 s) ruft `_async_map_tick` auf. Er berechnet nur Kartenpositionen aus den zwischengespeicherten Passagen, Shapes und dem letzten RT-Feed (`compute_tick_positions`) – ohne HTTP, ohne Passagen-Neuberechnung, ohne Sensor-Updates. Shapes werden in einem Coordinator-Cache gehalten; nur wenn ein Shape fehlt, wird dafür eine SQLite-Verbindung geöffnet. Danach werden ausschließlich die `geo_location`-Marker aktualisiert, und nur wenn sich Position oder Status geändert hat. Der Timer wird beim Unload beendet und bei Optionsänderungen neu geplant.
 6. **Optionen live:** Ändert der Nutzer Optionen, ruft der Update-Listener `coordinator.apply_options(entry)` auf und aktualisiert sofort per `async_refresh()` – ohne Entladen/Neuladen der Plattformen. Nur eine Änderung von `entry.data` (Punkt, Radius, Name über „Neu konfigurieren“) führt zu einem Reload mit Index-Neuaufbau.
 7. **Entities:** Der Coordinator benachrichtigt seine Listener. Statische Entitäten schreiben ihren Zustand, GeoLocation-Marker werden hinzugefügt/aktualisiert/entfernt, das Event feuert für alle Züge, deren geschätzte Zeit zwischen dem vorherigen und dem aktuellen Update liegt.
 
@@ -124,6 +124,8 @@ RtTripUpdate
 - nach der geschätzten Vorbeifahrt: Marker läuft weiter mit `passed=True` und `train_status="passed"`, maximal bis `map_passed_minutes` (Standard 10) nach der Vorbeifahrt. `compute_from_index` berechnet Passagen über das größere der Fenster `recently_passed_minutes` und `map_passed_minutes`; die Liste `recently_passed` wird anschließend auf ihr eigenes Fenster beschnitten, die Kartenkandidaten auf das Kartenfenster. `compute_positions` sortiert kommende vor durchgefahrenen Markern und kürzt erst danach auf `max_map_trains`.
 
 Die Position ist eine Schätzung entlang der richtigen Strecke, kein GPS.
+
+Zusätzlich legt der GeoManager einmalig einen festen Punktmarker (`<Name> (Punkt)`, `unique_id = <entry_id>_point`, `source = railradar`, Attribute `marker_type: point`, `radius`, `gps: false`) an den konfigurierten Koordinaten an. Er hängt nicht von `PointData.map_trains` ab, wird weder von Refresh noch Karten-Tick neu geschrieben, zählt nicht zu `max_map_trains` und bleibt auch bei Kartenradius 0 sichtbar. Beim Unload wird er wie die Zugmarker entfernt; „Neu konfigurieren“ lädt den Eintrag neu und legt ihn an den neuen Koordinaten an.
 
 ## Entscheidungen und Grenzen
 

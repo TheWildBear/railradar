@@ -40,8 +40,9 @@ views:
             name: Datenstatus
       - type: map
         title: Live-Karte
-        # Blendet automatisch alle aktuellen RailRadar-Zugmarker ein (auch
-        # neu hinzugekommene), ohne andere Geräte-Tracker anzuzeigen.
+        # Blendet automatisch den festen Punktmarker und alle aktuellen
+        # RailRadar-Zugmarker ein (auch neu hinzugekommene), ohne andere
+        # Geräte-Tracker anzuzeigen.
         geo_location_sources:
           - railradar
         hours_to_show: 0

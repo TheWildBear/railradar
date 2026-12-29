@@ -106,6 +106,7 @@ _LOGGER = logging.getLogger(__name__)
 
 RT_TIMEOUT = aiohttp.ClientTimeout(total=30, sock_read=20)
 RT_STALE_SECONDS = 900
+OPENBOARDS_AUTH_BACKOFF_SECONDS = 300
 
 
 def point_coordinates(data: dict[str, Any]) -> tuple[float, float, float]:
@@ -204,7 +205,11 @@ def compute_tick_positions(
     ]
     if not candidates:
         return []
-    conn = sqlite3.connect(f"file:{index_path}?mode=ro", uri=True)
+    # Only shapes missing from the shared cache need SQLite. In steady state
+    # every tick can run entirely from memory without opening the database.
+    conn: sqlite3.Connection | None = None
+    if any(p.trip.shape_id not in shape_cache for p in candidates):
+        conn = sqlite3.connect(f"file:{index_path}?mode=ro", uri=True)
     try:
         return compute_positions(
             conn,
@@ -218,7 +223,8 @@ def compute_tick_positions(
             shape_cache=shape_cache,
         )
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
 
 
 class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
@@ -298,6 +304,9 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         self._gtfs_fetched_at: datetime | None = None
         self._openboards_failure_logged = False
         self._gtfs_fill_failure_logged = False
+        self._openboards_auth_failed = False
+        self._openboards_backoff_until: datetime | None = None
+        self._static_refresh_error: str | None = None
         self._index_missing_logged = False
         self._previous_upcoming: list[Passage] | None = None
         # Snapshot of entry.data the coordinator was built with. A change
@@ -445,6 +454,10 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
                 CONF_GTFS_FILL_INTERVAL_SECONDS, DEFAULT_GTFS_FILL_INTERVAL_SECONDS
             )
         )
+        # A saved option change (e.g. new credentials) should retry OpenBoards
+        # immediately instead of waiting for the auth backoff to expire.
+        self._openboards_backoff_until = None
+        self._openboards_auth_failed = False
         interval = int(
             options.get(
                 CONF_UPDATE_INTERVAL_SECONDS, DEFAULT_UPDATE_INTERVAL_SECONDS
@@ -513,6 +526,17 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         self, now: datetime, directory: StationDirectory
     ) -> tuple[RtFeed | None, str | None]:
         """Fetch realtime data from DB OpenBoards for the relevant stations."""
+        if self._openboards_backoff_until is not None:
+            if now < self._openboards_backoff_until:
+                remaining = int(
+                    (self._openboards_backoff_until - now).total_seconds()
+                ) + 1
+                return (
+                    None,
+                    "DB OpenBoards: Zugangsdaten abgelehnt "
+                    f"(nächster Versuch in {remaining} s)",
+                )
+            self._openboards_backoff_until = None
         plan = await self.hass.async_add_executor_job(
             lambda: plan_openboards_queries(
                 self.index_path,
@@ -539,6 +563,10 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
                 now + timedelta(minutes=max(self.horizon_minutes, 60) + 30),
             )
         except OpenBoardsAuthError as err:
+            self._openboards_auth_failed = True
+            self._openboards_backoff_until = now + timedelta(
+                seconds=OPENBOARDS_AUTH_BACKOFF_SECONDS
+            )
             return None, f"DB OpenBoards: Zugangsdaten abgelehnt ({err})"
         except OpenBoardsError as err:
             return None, f"DB OpenBoards nicht erreichbar: {err}"
@@ -547,6 +575,9 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         feed = await self.hass.async_add_executor_job(
             build_feed_from_boards, now, plan, boards
         )
+        if feed is not None:
+            self._openboards_auth_failed = False
+            self._openboards_backoff_until = None
         return feed, None
 
     @staticmethod
@@ -562,18 +593,34 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         if not credentials:
             # Hybrid without credentials is simply the free GTFS-RT feed and
             # keeps the normal refresh interval.
+            self._openboards_auth_failed = False
             feed, error = await self._async_fetch_rt()
             return feed, error, "gtfs-rt", {}
 
-        openboards_feed: RtFeed | None = None
-        openboards_error: str | None = None
-        try:
-            directory = await self.feed_manager.async_ensure_station_directory()
-            openboards_feed, openboards_error = await self._async_fetch_openboards(
-                now, directory
+        async def _fetch_openboards() -> tuple[RtFeed | None, str | None]:
+            try:
+                directory = await self.feed_manager.async_ensure_station_directory()
+                return await self._async_fetch_openboards(now, directory)
+            except Exception as err:
+                return None, f"OpenStation/DB OpenBoards nicht verfügbar: {err}"
+
+        # The gap filler runs on its own slower cadence. When it is due, fetch
+        # OpenBoards and GTFS-RT concurrently to keep the refresh latency low.
+        due = (
+            self._gtfs_fetched_at is None
+            or (now - self._gtfs_fetched_at).total_seconds()
+            >= self.gtfs_fill_interval_seconds
+        )
+        if due:
+            openboards_result, gtfs_result = await asyncio.gather(
+                _fetch_openboards(), self._async_fetch_rt()
             )
-        except Exception as err:
-            openboards_error = f"OpenStation/DB OpenBoards nicht verfügbar: {err}"
+            (openboards_feed, openboards_error) = openboards_result
+            fetched_gtfs, gtfs_error = gtfs_result
+        else:
+            (openboards_feed, openboards_error) = await _fetch_openboards()
+            fetched_gtfs, gtfs_error = None, None
+
         if openboards_feed is not None:
             if self._openboards_failure_logged:
                 _LOGGER.info("RailRadar DB OpenBoards data is available again")
@@ -585,18 +632,11 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
             )
             self._openboards_failure_logged = True
 
-        # The gap filler runs on its own slower cadence.
-        due = (
-            self._gtfs_fetched_at is None
-            or (now - self._gtfs_fetched_at).total_seconds()
-            >= self.gtfs_fill_interval_seconds
-        )
         gtfs_feed: RtFeed | None = self._rt_feed
-        gtfs_error: str | None = None
         if due:
-            gtfs_feed, gtfs_error = await self._async_fetch_rt()
-            if gtfs_feed is not None:
-                self._rt_feed = gtfs_feed
+            if fetched_gtfs is not None:
+                gtfs_feed = fetched_gtfs
+                self._rt_feed = fetched_gtfs
                 self._gtfs_fetched_at = now
                 if self._gtfs_fill_failure_logged:
                     _LOGGER.info("RailRadar GTFS-RT gap filler is available again")
@@ -648,12 +688,14 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         """Fetch live data according to the configured live mode."""
         credentials = bool(self.openboards_api_key and self.openboards_client_id)
         if self.live_mode == LIVE_MODE_GTFS_RT:
+            self._openboards_auth_failed = False
             feed, error = await self._async_fetch_rt()
             return feed, error, "gtfs-rt", {}
         if self.live_mode == LIVE_MODE_HYBRID:
             return await self._async_fetch_hybrid(now)
         if self.live_mode == LIVE_MODE_OPENBOARDS:
             if not credentials:
+                self._openboards_auth_failed = False
                 return (
                     None,
                     "DB OpenBoards ist nicht konfiguriert (API-Key und Client-ID fehlen)",
@@ -670,6 +712,8 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
             return None, error, "openboards", {}
 
         # "auto": OpenBoards with GTFS-RT fallback, but no parallel loading.
+        if not credentials:
+            self._openboards_auth_failed = False
         if credentials:
             try:
                 directory = await self.feed_manager.async_ensure_station_directory()
@@ -720,6 +764,37 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         else:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
+        auth_issue_id = f"openboards_auth_{self.entry.entry_id}"
+        if self._openboards_auth_failed:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                auth_issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="openboards_auth_failed",
+                translation_placeholders={"name": self.entry.title},
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, auth_issue_id)
+
+        static_issue_id = f"static_refresh_{self.entry.entry_id}"
+        if self._static_refresh_error:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                static_issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="static_refresh_failed",
+                translation_placeholders={
+                    "name": self.entry.title,
+                    "error": self._static_refresh_error[:200],
+                },
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, static_issue_id)
+
     async def _async_update_data(self) -> PointData:
         """Refresh static index if due, fetch realtime and compute passages."""
         try:
@@ -733,6 +808,7 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
         except Exception as err:
             if not self.index_path.exists():
                 raise UpdateFailed(f"Static timetable unavailable: {err}") from err
+            self._static_refresh_error = str(err)
             if not self._index_missing_logged:
                 _LOGGER.warning(
                     "RailRadar could not refresh the static timetable, keeping the existing index: %s",
@@ -744,6 +820,11 @@ class RailRadarCoordinator(DataUpdateCoordinator[PointData]):
             if index_path is not None:
                 self.index_path = index_path
             self._index_missing_logged = False
+            # FeedManager keeps working with an existing index when a refresh
+            # fails and reports the failure separately for the repair issue.
+            self._static_refresh_error = self.feed_manager.last_index_error(
+                self.entry.entry_id
+            )
 
         now = dt_util.utcnow()
         rt_feed, rt_error, rt_source, live_stats = await self._async_fetch_live(now)

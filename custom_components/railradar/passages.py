@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
@@ -30,6 +31,7 @@ from .gtfs_rt import crossing_estimate, effective_stop_times
 from .gtfs_static import load_calendar, load_trips_for_services
 from .models import (
     CalendarData,
+    Crossing,
     Passage,
     RtFeed,
     ShapeRecord,
@@ -158,7 +160,11 @@ def compute_map_position(
         # Show trains that are about to leave their origin for a short while.
         if effective[0][1] - now_secs > 300:
             return None
-        lat, lon, bearing = first.lat, first.lon, trip.crossing.bearing
+        start_pos = shape_position(shape.points, first.dist)
+        if start_pos is not None:
+            lat, lon, bearing = start_pos
+        else:
+            lat, lon, bearing = first.lat, first.lon, trip.crossing.bearing
         status = "boarding"
         next_stop = first.name
         distance_km = haversine_m(point_lat, point_lon, lat, lon) / 1000.0
@@ -181,6 +187,7 @@ def compute_map_position(
     found_lat: float | None = None
     found_lon: float | None = None
     found_bearing: float | None = None
+    found_dist: float | None = None
     next_stop_name = last.name
     status = "en_route"
 
@@ -192,6 +199,7 @@ def compute_map_position(
         # Dwelling at the current stop.
         if arr_cur <= now_secs <= dep_cur and dep_cur > arr_cur:
             found_lat, found_lon = cur.lat, cur.lon
+            found_dist = cur.dist
             next_stop_name = nxt.name
             status = "at_stop"
             break
@@ -203,6 +211,7 @@ def compute_map_position(
             if pos is None:
                 return None
             found_lat, found_lon, found_bearing = pos
+            found_dist = dist
             next_stop_name = nxt.name
             status = "approaching" if passage.estimated.timestamp() - now_epoch <= 300 else "en_route"
             break
@@ -210,8 +219,10 @@ def compute_map_position(
         return None
     final_lat, final_lon, final_bearing = found_lat, found_lon, found_bearing
     if final_bearing is None:
-        # Use the next shape segment for a dwelling train.
-        pos = shape_position(shape.points, first.dist)
+        # Use the shape tangent at the current stop, not at the first stop.
+        pos = shape_position(
+            shape.points, found_dist if found_dist is not None else first.dist
+        )
         final_bearing = pos[2] if pos is not None else passage.bearing
     distance_km = haversine_m(point_lat, point_lon, final_lat, final_lon) / 1000.0
     if distance_km > map_radius_km:
@@ -230,7 +241,7 @@ def compute_map_position(
 
 
 def compute_positions(
-    conn: sqlite3.Connection,
+    conn: sqlite3.Connection | None,
     passages: Iterable[Passage],
     now: datetime,
     *,
@@ -259,22 +270,24 @@ def compute_positions(
     for passage in passages:
         shape_id = passage.trip.shape_id
         if shape_id not in cache:
+            if conn is None:
+                # Without a database connection (map tick fast path) an
+                # unknown shape cannot be loaded; skip it without poisoning
+                # the shared cache.
+                continue
             row = conn.execute(
                 "SELECT data FROM shapes WHERE shape_id = ?", (shape_id,)
             ).fetchone()
             if row is None:
                 cache[shape_id] = None
             else:
-                import json
-
                 data = json.loads(row[0])
                 c = data["crossing"]
-                from .models import Crossing
-
                 cache[shape_id] = ShapeRecord(
                     shape_id=shape_id,
                     points=tuple(
-                        (float(p[0]), float(p[1]), float(p[2])) for p in data["points"]
+                        (float(p[0]), float(p[1]), float(p[2]))
+                        for p in data["points"]
                     ),
                     crossing=Crossing(
                         dist=c["dist"],

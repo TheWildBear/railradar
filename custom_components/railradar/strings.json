@@ -162,6 +162,14 @@
     "no_trips": {
       "title": "No trains found at {name}",
       "description": "No scheduled train route crosses the detection circle around {name} (radius {radius} m). Check the coordinate and radius in the integration settings. The first timetable index can also still be building; this message disappears automatically once trains are found."
+    },
+    "openboards_auth_failed": {
+      "title": "DB OpenBoards credentials rejected at {name}",
+      "description": "The DB API Marketplace rejected the stored OpenBoards API key or Client ID. Update the credentials under Configure → Options (or switch the live source to DELFI/GTFS-RT). Requests to OpenBoards pause for a few minutes between attempts; the message disappears after a successful request."
+    },
+    "static_refresh_failed": {
+      "title": "Timetable update failed at {name}",
+      "description": "The static timetable could not be downloaded or indexed, so RailRadar continues with the existing index. Trains and map markers remain available, but short-term timetable changes are missing until the next successful refresh. Timetable update error: {error}"
     }
   }
 }

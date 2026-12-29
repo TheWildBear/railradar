@@ -252,3 +252,38 @@ def test_effective_stop_times_interpolates_between_anchors(index_path) -> None:
     assert cancelled is False and realtime is True
     assert 130 < delay < 170
     assert est == pytest.approx(trip.pass_secs + delay, abs=1)
+
+
+def test_partial_skipped_stop_does_not_cancel_whole_trip(index_path) -> None:
+    """A single skipped stop only cancels the trip if every stop is covered."""
+    from custom_components.railradar.models import RtStopUpdate, RtTripUpdate
+
+    trip = _trips(index_path)["rv:T_RE"]
+    partial = RtTripUpdate(
+        trip_id="T_RE",
+        route_id=None,
+        start_date=None,
+        start_time=None,
+        schedule_relationship=0,
+        trip_delay=None,
+        timestamp=None,
+        stop_updates=(RtStopUpdate(1, None, None, None, None, None, 1),),
+    )
+    assert is_trip_cancelled(partial, trip) is False
+    assert crossing_estimate(trip, partial, MIDNIGHT)[1] is False
+
+    all_skipped = RtTripUpdate(
+        trip_id="T_RE",
+        route_id=None,
+        start_date=None,
+        start_time=None,
+        schedule_relationship=0,
+        trip_delay=None,
+        timestamp=None,
+        stop_updates=tuple(
+            RtStopUpdate(stop.seq, None, None, None, None, None, 1)
+            for stop in trip.stops
+        ),
+    )
+    assert is_trip_cancelled(all_skipped, trip) is True
+    assert crossing_estimate(trip, all_skipped, MIDNIGHT)[1] is True
